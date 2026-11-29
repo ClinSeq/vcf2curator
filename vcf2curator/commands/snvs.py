@@ -12,12 +12,21 @@ Behavioural notes vs. the original script (intentional, flagged for review):
 * ``T_VAF`` / ``N_VAF`` from FORMAT ``AF``/``VAF`` are scalarised (first value)
   and rounded to 4 dp to remove pysam's float32 widening noise, instead of
   being written as a one-element list.
-* Somatic tumor/normal samples are identified by the ``-N-`` naming convention;
-  if neither can be found the parser fails loudly instead of silently using
-  broken placeholder sample names.
-* Hotspot and CGC annotations are skipped (left blank) when their resource files
-  are not supplied, rather than raising; supply the files to enable them.
+* Tumor/normal samples are never inferred from sample names (the legacy script
+  relied on a ``-N-`` naming convention). Somatic VCFs require explicit
+  ``--tumor-name``/``--normal-name`` values that must match VCF header samples.
+  Germline VCFs use the given names when supplied, otherwise the legacy column
+  order (first sample = normal, optional second sample = tumor).
+* The CLI defaults ``--cgc``, ``--hotspot-snv``, ``--hotspot-indel`` and
+  ``--curation-ann`` to the bundled reference set
+  (``vcf2curator.resources.reference``). The
+  ``SnvParser`` API still skips (leaves blank) any resource it is not given.
 * The IGVnav symlink side-effect and the unused ``--vardict`` input are dropped.
+* The ``NUM_TOOLS`` column is dropped.
+* Header definitions of FORMAT/INFO fields this command never reads are relaxed
+  in memory to ``Number=.,Type=String`` before records are parsed. Merged
+  multi-caller VCFs (e.g. Mutect2's ``SB`` header with SAGE's float ``SB``
+  values) otherwise fail in htslib; PyVCF never checked them.
 """
 
 from __future__ import annotations
@@ -39,18 +48,30 @@ from vcf2curator.annotations.hotspot import (
     check_noncoding_hotspot,
     load_hotspot,
 )
-from vcf2curator.annotations.oncokb import OncoKBLookup, load_oncokb, lookup_oncogenicity
 from vcf2curator.commands._shared import QuietOpt, VerboseOpt, fail
 from vcf2curator.curator.schema import VcfType, columns_for
 from vcf2curator.curator.writer import CuratorWriter, Row
 from vcf2curator.exceptions import InputValidationError, Vcf2CuratorError
 from vcf2curator.logging_config import configure_logging, get_logger
+from vcf2curator.resources.reference import (
+    DEFAULT_CGC,
+    DEFAULT_CURATION,
+    DEFAULT_HOTSPOT_INDEL,
+    DEFAULT_HOTSPOT_SNV,
+    default_label,
+)
 
 logger = get_logger()
 
 # Default FILTER values kept, per VCF type (legacy behaviour).
 _DEFAULT_SOMATIC_FILTERS = frozenset({"PASS", "LowQual"})
 _DEFAULT_GERMLINE_FILTERS = frozenset({"PASS"})
+
+# VCF fields this command reads (plus GT, which htslib encodes specially).
+# Header definitions of every other FORMAT/INFO field are relaxed in memory so
+# mistyped, unused fields cannot break parsing.
+_USED_FORMAT = frozenset({"GT", "DP", "AD", "AF", "VAF", "DP4"})
+_USED_INFO = frozenset({"CSQ"})
 
 
 @dataclass(frozen=True)
@@ -93,23 +114,27 @@ class SnvParser:
 
     Attributes:
         vcftype: Somatic or germline call set.
-        oncokb_path: Path to the OncoKB all-variants TSV (required).
         cgc_path: Optional Cancer Gene Census TSV.
         hotspot_snv_path: Optional cancer hotspot SNV CSV.
         hotspot_indel_path: Optional cancer hotspot indel CSV.
         curation_path: Optional curation annotation CSV.
         wgs: Apply whole-genome-sequencing filters instead of panel filters.
         filters: Tunable filter thresholds.
+        tumor_name: Tumor sample name as in the VCF header. Required for
+            somatic VCFs; optional for germline.
+        normal_name: Normal sample name as in the VCF header. Required for
+            somatic VCFs; optional for germline.
     """
 
     vcftype: VcfType
-    oncokb_path: str | Path
     cgc_path: str | Path | None = None
     hotspot_snv_path: str | Path | None = None
     hotspot_indel_path: str | Path | None = None
     curation_path: str | Path | None = None
     wgs: bool = False
     filters: SnvFilterConfig = field(default_factory=SnvFilterConfig)
+    tumor_name: str | None = None
+    normal_name: str | None = None
 
     def columns(self) -> tuple[str, ...]:
         """Return the Curator columns for this VCF type."""
@@ -118,22 +143,29 @@ class SnvParser:
     # -- resource loading ---------------------------------------------------
 
     def _load_resources(self) -> _Resources:
-        oncokb = load_oncokb(self.oncokb_path)
         cgc: CgcLookup = load_cgc(self.cgc_path) if self.cgc_path else {}
         hotspot_snv = load_hotspot(self.hotspot_snv_path, "snv") if self.hotspot_snv_path else None
         hotspot_indel = (
             load_hotspot(self.hotspot_indel_path, "indel") if self.hotspot_indel_path else None
         )
         curation = load_curation(self.curation_path) if self.curation_path else None
-        return _Resources(oncokb, cgc, hotspot_snv, hotspot_indel, curation)
+        return _Resources(cgc, hotspot_snv, hotspot_indel, curation)
 
     # -- public API ---------------------------------------------------------
 
     def _open(self, input_path: str | Path) -> pysam.VariantFile:
         try:
-            return pysam.VariantFile(str(input_path))
+            vcf = pysam.VariantFile(str(input_path))
         except (OSError, ValueError) as exc:
             raise InputValidationError(f"Could not open VCF {input_path}: {exc}") from exc
+        relaxed = _relax_unused_header_fields(vcf.header)
+        if relaxed:
+            logger.debug(
+                "Relaxed %d unused header definitions to Number=.,Type=String: %s",
+                len(relaxed),
+                ", ".join(relaxed),
+            )
+        return vcf
 
     def _csq_keys(self, vcf: pysam.VariantFile) -> list[str]:
         if "CSQ" not in vcf.header.info:
@@ -149,6 +181,40 @@ class SnvParser:
             fields = description.split(": ")[1]
         return fields.split("|")
 
+    def _resolve_samples(self, vcf: pysam.VariantFile) -> _Samples:
+        """Resolve the normal/tumor sample names against the VCF header.
+
+        Names are taken as given and never inferred from naming conventions.
+        """
+        header = [str(name) for name in vcf.header.samples]
+        given = [n for n in (self.normal_name, self.tumor_name) if n is not None]
+        missing = [n for n in given if n not in header]
+        if missing:
+            raise InputValidationError(
+                f"Sample(s) {missing} not found in VCF header samples {header}"
+            )
+        if self.tumor_name is not None and self.tumor_name == self.normal_name:
+            raise InputValidationError(
+                f"Tumor and normal sample names must differ (both {self.tumor_name!r})"
+            )
+
+        if self.vcftype is VcfType.SOMATIC:
+            if self.tumor_name is None or self.normal_name is None:
+                raise InputValidationError(
+                    "Somatic VCFs require both --tumor-name and --normal-name "
+                    f"(VCF header samples: {header})"
+                )
+            return _Samples(normal=self.normal_name, tumor=self.tumor_name)
+
+        if given:
+            if self.normal_name is None:
+                raise InputValidationError("--tumor-name given without --normal-name")
+            return _Samples(normal=self.normal_name, tumor=self.tumor_name)
+        # Germline without names: legacy column order, never name-based.
+        if not header:
+            raise InputValidationError("Germline VCF has no samples")
+        return _Samples(normal=header[0], tumor=header[1] if len(header) > 1 else None)
+
     def validate(self, input_path: str | Path) -> None:
         """Check the VCF is readable, VEP-annotated, and has required CSQ keys."""
         vcf = self._open(input_path)
@@ -157,8 +223,6 @@ class SnvParser:
             required = {
                 "SYMBOL",
                 "Gene",
-                "Amino_acids",
-                "Protein_position",
                 "IMPACT",
                 "Consequence",
                 "Feature",
@@ -179,15 +243,18 @@ class SnvParser:
         """Yield Curator rows parsed from a VEP-annotated VCF."""
         resources = self._load_resources()
         vcf = self._open(input_path)
-        csq_keys = self._csq_keys(vcf)
         project = os.path.basename(str(input_path)).split("-")[0]
         keep_filters = self.filters.resolved_filters(self.vcftype)
 
         try:
-            for record in vcf:
+            csq_keys = self._csq_keys(vcf)
+            samples = self._resolve_samples(vcf)
+            for record in _records(vcf, input_path):
                 if "CSQ" not in record.info:
                     continue
-                row = self._process_record(record, csq_keys, resources, project, keep_filters)
+                row = self._process_record(
+                    record, csq_keys, resources, project, keep_filters, samples
+                )
                 if row is not None:
                     yield row
         finally:
@@ -202,13 +269,12 @@ class SnvParser:
         resources: _Resources,
         project: str,
         keep_filters: frozenset[str],
+        samples: _Samples,
     ) -> Row | None:
         can = _canonical_csq(record.info["CSQ"], csq_keys)
         try:
             gene = can["SYMBOL"]
             ensembl_id = can["Gene"]
-            amino_acids = can["Amino_acids"].split("/")
-            protein_positions = can["Protein_position"].split("/")
             clinsig = can["CLIN_SIG"]
             impact = can["IMPACT"]
             brca_ex = can["BrcaEx_ClinicalSignificance"]
@@ -224,7 +290,6 @@ class SnvParser:
         ref = record.ref or ""
         is_snp = len(ref) == 1 and bool(alts) and all(len(a) == 1 for a in alts)
 
-        oncogenicity = lookup_oncogenicity(resources.oncokb, gene, amino_acids, protein_positions)
         cgc_ann = resources.cgc.get(ensembl_id, ("", ""))[0] if resources.cgc else ""
         hotspot = self._annotate_hotspot(record, gene, hgvsp, consequence, is_snp, resources)
         curate = ""
@@ -250,7 +315,6 @@ class SnvParser:
             clinsig=clinsig,
             gnomad=gnomad,
             brca_ex=brca_ex,
-            oncokb=oncogenicity,
             cgc_ann=cgc_ann,
             curate=curate,
         )
@@ -258,6 +322,7 @@ class SnvParser:
         if self.vcftype is VcfType.SOMATIC:
             return self._somatic_row(
                 record,
+                samples,
                 shared,
                 impact,
                 is_splice,
@@ -269,6 +334,7 @@ class SnvParser:
             )
         return self._germline_row(
             record,
+            samples,
             shared,
             impact,
             is_splice,
@@ -309,6 +375,7 @@ class SnvParser:
     def _somatic_row(
         self,
         record: pysam.VariantRecord,
+        samples: _Samples,
         shared: _SharedFields,
         impact: str,
         is_splice: bool,
@@ -318,10 +385,11 @@ class SnvParser:
         can: dict[str, str],
         alts: tuple[str, ...],
     ) -> Row | None:
-        normal, tumor = _somatic_samples(record)
+        assert samples.tumor is not None  # guaranteed by _resolve_samples for somatic
+        normal = record.samples[samples.normal]
+        tumor = record.samples[samples.tumor]
         normal_dp, normal_alt, normal_vaf = _depth_alt_vaf(normal)
         tumor_dp, tumor_alt, tumor_vaf = _depth_alt_vaf(tumor)
-        num_tools = _num_tools(record)
         rsid = can.get("Existing_variation", "")
 
         actionable = (
@@ -349,12 +417,12 @@ class SnvParser:
             "N_ALT": normal_alt,
             "N_VAF": normal_vaf,
             "RSID": rsid,
-            "NUM_TOOLS": num_tools,
         }
 
     def _germline_row(
         self,
         record: pysam.VariantRecord,
+        samples: _Samples,
         shared: _SharedFields,
         impact: str,
         is_splice: bool,
@@ -366,14 +434,11 @@ class SnvParser:
         cgc_ann: str,
         alts: tuple[str, ...],
     ) -> Row | None:
-        names = list(record.samples)
-        if not names:
-            raise InputValidationError("Germline VCF record has no samples")
-        normal = record.samples[names[0]]
+        normal = record.samples[samples.normal]
 
         tumor_vaf: float = 0.0
-        if len(names) > 1 and len(alts) == 1:
-            tumor = record.samples[names[1]]
+        if samples.tumor is not None and len(alts) == 1:
+            tumor = record.samples[samples.tumor]
             t_ad = _get(tumor, "AD")
             t_dp = _get(tumor, "DP")
             if t_ad and t_dp:
@@ -431,11 +496,18 @@ class SnvParser:
 class _Resources:
     """Bundle of loaded annotation resources for one parse run."""
 
-    oncokb: OncoKBLookup
     cgc: CgcLookup
     hotspot_snv: Any
     hotspot_indel: Any
     curation: Any
+
+
+@dataclass(frozen=True)
+class _Samples:
+    """Resolved VCF sample names for one parse run (``tumor`` may be absent)."""
+
+    normal: str
+    tumor: str | None
 
 
 @dataclass(frozen=True)
@@ -459,7 +531,6 @@ class _SharedFields:
     clinsig: str
     gnomad: str
     brca_ex: str
-    oncokb: Any
     cgc_ann: str
     curate: str
 
@@ -486,7 +557,6 @@ class _SharedFields:
             "CLIN_SIG": self.clinsig,
             "gnomAD": self.gnomad,
             "BRCAEx": self.brca_ex,
-            "OncoKB": self.oncokb,
             "CGC_ANN": self.cgc_ann,
             "CURATE": self.curate,
         }
@@ -559,29 +629,55 @@ def _depth_alt_vaf(sample: pysam.VariantRecordSample) -> tuple[Any, Any, Any]:
     return dp, alt, vaf
 
 
-def _somatic_samples(
-    record: pysam.VariantRecord,
-) -> tuple[pysam.VariantRecordSample, pysam.VariantRecordSample]:
-    """Identify the normal (``-N-``) and tumor samples by name convention."""
-    names = [str(name) for name in record.samples]
-    normal_name = next((n for n in names if "-N-" in n), None)
-    tumor_name = next((n for n in names if "-N-" not in n), None)
-    if normal_name is None or tumor_name is None:
-        raise InputValidationError(
-            "Could not identify tumor/normal samples by the '-N-' naming "
-            f"convention in samples: {names}"
-        )
-    return record.samples[normal_name], record.samples[tumor_name]
+def _relax_unused_header_fields(header: pysam.VariantHeader) -> list[str]:
+    """Redefine unused FORMAT/INFO fields as ``Number=.,Type=String``, in memory.
+
+    Merged multi-caller VCFs can declare a field one way and store another
+    (Mutect2 declares ``SB`` as 4 integers, SAGE writes one float), which htslib
+    rejects. Fields this command reads (``_USED_FORMAT``/``_USED_INFO``), Flags,
+    and fields already ``Number=.,Type=String`` are left untouched. The file on
+    disk is not modified.
+
+    Returns:
+        The relaxed fields as ``FORMAT/<ID>`` / ``INFO/<ID>`` labels.
+    """
+    relaxed: list[str] = []
+    for tag, section, used in (
+        ("FORMAT", header.formats, _USED_FORMAT),
+        ("INFO", header.info, _USED_INFO),
+    ):
+        for key in list(section):
+            meta = section[key]
+            if key in used or meta.type == "Flag":
+                continue
+            if meta.number == "." and meta.type == "String":
+                continue
+            meta.remove_header()
+            header.add_line(
+                f"##{tag}=<ID={key},Number=.,Type=String,"
+                f'Description="Relaxed by vcf2curator (unused by snvs)">'
+            )
+            relaxed.append(f"{tag}/{key}")
+    return relaxed
 
 
-def _num_tools(record: pysam.VariantRecord) -> int:
-    """Return the NUM_TOOLS INFO value, defaulting to 1 when absent."""
-    if "NUM_TOOLS" not in record.info:
-        return 1
-    value = record.info["NUM_TOOLS"]
-    if isinstance(value, (tuple, list)):
-        value = value[0]
-    return int(value)
+def _records(vcf: pysam.VariantFile, input_path: str | Path) -> Iterator[pysam.VariantRecord]:
+    """Iterate VCF records, turning htslib parse failures into clean errors."""
+    records = iter(vcf)
+    last: str | None = None
+    while True:
+        try:
+            record = next(records)
+        except StopIteration:
+            return
+        except (OSError, ValueError) as exc:
+            after = f" after record {last}" if last else " at the first record"
+            raise InputValidationError(
+                f"Could not parse VCF {input_path}{after}: {exc}. A field this "
+                "command reads may not match its header definition."
+            ) from exc
+        last = f"{record.chrom}:{record.pos}"
+        yield record
 
 
 # -- CLI command -----------------------------------------------------------
@@ -600,27 +696,58 @@ def snvs(
     ],
     output: Annotated[Path, typer.Option("--output", "-o", help="Destination Curator TSV.")],
     vcftype: Annotated[VcfType, typer.Option("--vcftype", help="Call set type.")],
-    oncokb: Annotated[
-        Path, typer.Option("--oncokb", exists=True, dir_okay=False, help="OncoKB all-variants TSV.")
-    ],
     cgc: Annotated[
-        Path | None,
-        typer.Option("--cgc", exists=True, dir_okay=False, help="Cancer Gene Census TSV."),
-    ] = None,
-    hotspot_snv: Annotated[
-        Path | None,
-        typer.Option("--hotspot-snv", exists=True, dir_okay=False, help="Cancer hotspot SNV CSV."),
-    ] = None,
-    hotspot_indel: Annotated[
-        Path | None,
+        Path,
         typer.Option(
-            "--hotspot-indel", exists=True, dir_okay=False, help="Cancer hotspot indel CSV."
+            "--cgc",
+            exists=True,
+            dir_okay=False,
+            help="Cancer Gene Census TSV.",
+            show_default=default_label("cgc"),
+        ),
+    ] = DEFAULT_CGC,
+    hotspot_snv: Annotated[
+        Path,
+        typer.Option(
+            "--hotspot-snv",
+            exists=True,
+            dir_okay=False,
+            help="Cancer hotspot SNV CSV.",
+            show_default=default_label("hotspot_snv"),
+        ),
+    ] = DEFAULT_HOTSPOT_SNV,
+    hotspot_indel: Annotated[
+        Path,
+        typer.Option(
+            "--hotspot-indel",
+            exists=True,
+            dir_okay=False,
+            help="Cancer hotspot indel CSV.",
+            show_default=default_label("hotspot_indel"),
+        ),
+    ] = DEFAULT_HOTSPOT_INDEL,
+    curation: Annotated[
+        Path,
+        typer.Option(
+            "--curation-ann",
+            exists=True,
+            dir_okay=False,
+            help="Curation annotation CSV.",
+            show_default=default_label("curation"),
+        ),
+    ] = DEFAULT_CURATION,
+    tumor_name: Annotated[
+        str | None,
+        typer.Option(
+            "--tumor-name",
+            help="Tumor sample name as in the VCF header (required for somatic).",
         ),
     ] = None,
-    curation: Annotated[
-        Path | None,
+    normal_name: Annotated[
+        str | None,
         typer.Option(
-            "--curation-ann", exists=True, dir_okay=False, help="Curation annotation CSV."
+            "--normal-name",
+            help="Normal sample name as in the VCF header (required for somatic).",
         ),
     ] = None,
     wgs: Annotated[bool, typer.Option("--wgs", help="Apply WGS filters.")] = False,
@@ -665,13 +792,14 @@ def snvs(
     )
     parser = SnvParser(
         vcftype=vcftype,
-        oncokb_path=oncokb,
         cgc_path=cgc,
         hotspot_snv_path=hotspot_snv,
         hotspot_indel_path=hotspot_indel,
         curation_path=curation,
         wgs=wgs,
         filters=filters,
+        tumor_name=tumor_name,
+        normal_name=normal_name,
     )
 
     try:

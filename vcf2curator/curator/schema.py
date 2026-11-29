@@ -41,10 +41,8 @@ SOMATIC_COLUMNS: tuple[str, ...] = (
     "RSID",
     "gnomAD",
     "BRCAEx",
-    "OncoKB",
     "CGC_ANN",
     "CURATE",
-    "NUM_TOOLS",
 )
 
 # Germline SNV/indel table (legacy germline header).
@@ -74,7 +72,6 @@ GERMLINE_COLUMNS: tuple[str, ...] = (
     "RSID",
     "gnomAD",
     "BRCAEx",
-    "OncoKB",
     "CGC_ANN",
     "CURATE",
 )

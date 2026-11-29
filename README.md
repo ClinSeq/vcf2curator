@@ -74,15 +74,12 @@ vcf2curator snvs \
     --input  sample.somatic.vep.vcf \
     --output sample.curator.tsv \
     --vcftype somatic \
-    --oncokb  allAnnotatedVariants.txt \
-    --cgc     cancer_gene_census.tsv \
-    --hotspot-snv   hotspots_snv.csv \
-    --hotspot-indel hotspots_indel.csv \
-    --curation-ann  curation.csv
+    --tumor-name P-0001-T-01 --normal-name P-0001-N-01
+# --cgc/--hotspot-snv/--hotspot-indel/--curation-ann default to the bundled files
 
 # Germline call set, whole-genome filters
 vcf2curator snvs -i sample.germline.vep.vcf -o out.tsv \
-    --vcftype germline --oncokb allAnnotatedVariants.txt --wgs
+    --vcftype germline --wgs
 
 # Convert a GRIDSS SV VCF into a Curator table (panel data), with an evidence BAM
 vcf2curator svs \
@@ -90,9 +87,7 @@ vcf2curator svs \
     --output sample.sv.curator.tsv \
     --vcftype somatic \
     --sdid P-0001-T-01 --project PROJ \
-    --genes genes.bed --exons exons.bed --cgc cancer_gene_census.tsv \
     --targets capture_targets.bed \
-    --curation-ann curation.csv \
     --bam tumor.bam --evidence-bam sample.sv.evidence.bam
 
 # IGV session files (SNV + SV) for one sample
@@ -143,10 +138,23 @@ error `5`, IGV run failure `6`).
 ### `snvs` — SNV/indel VCF → Curator table
 
 Reads a VEP-annotated somatic or germline VCF and emits the Curator table.
-Annotation resources are supplied as arguments (`--oncokb`, `--cgc`,
-`--hotspot-snv`, `--hotspot-indel`, `--curation-ann`); only `--oncokb` is
-required. Filtering thresholds are configurable and default to the legacy
-behaviour:
+Annotation resources (`--cgc`, `--hotspot-snv`, `--hotspot-indel`,
+`--curation-ann`) default to the bundled reference set; pass a path to override.
+See [Bundled reference files](#bundled-reference-files).
+
+- No `OncoKB` or `NUM_TOOLS` columns.
+- Unused FORMAT/INFO header definitions are relaxed in memory to
+  `Number=.,Type=String`; the file is not modified.
+- Never relaxed: FORMAT `GT`, `DP`, `AD`, `AF`, `VAF`, `DP4`; INFO `CSQ`.
+- A mistyped field that is read fails with `InputValidationError`.
+
+Tumor/normal samples are never inferred from sample names. Somatic VCFs require
+`--tumor-name` and `--normal-name`, which must match VCF header sample names.
+For germline VCFs both are optional: if given they are used as-is (`--tumor-name`
+needs `--normal-name`), otherwise the first sample is the normal and an optional
+second sample is the tumor (used for T_VAF).
+
+Filtering thresholds are configurable and default to the legacy behaviour:
 
 | Flag | Default | Effect |
 |---|---|---|
@@ -156,6 +164,33 @@ behaviour:
 | `--include-hotspot / --no-include-hotspot` | on | keep hotspot variants (somatic) |
 | `--wgs` | off | apply whole-genome filters |
 | `--wgs-min-alt` | `5` | min tumor ALT reads (somatic WGS) |
+
+### Bundled reference files
+
+Defaults for the annotation options. Each file is versioned by its file name.
+
+| Option | Commands | Bundled file |
+|---|---|---|
+| `--cgc` | `snvs`, `svs` | `variant_annotation_for_curator_v1_2023-02-17.txt` |
+| `--hotspot-snv` | `snvs` | `cancer_hotspot_v2_snv.csv` |
+| `--hotspot-indel` | `snvs` | `cancer_hotspot_v2_indel.csv` |
+| `--curation-ann` | `snvs`, `svs` | `curation_table_v4_20260227.csv` |
+| `--genes` | `svs` | `human_grch37_87.bed` |
+| `--exons` | `svs` | `Homo_sapiens.GRCh37.87.exons-only.merged.bed` |
+
+Files live in `vcf2curator/resources/reference/`. To update a file: add the new
+version there and point its entry in `_FILES`
+(`vcf2curator/resources/reference/__init__.py`) at it.
+
+`--targets` is not bundled; pass the capture BED per run.
+
+The exons BED is built from `Homo_sapiens.GRCh37.87.exons-only.gtf` (merged
+intervals; same overlap results as the GTF):
+
+```bash
+python scripts/gtf_to_exons_bed.py Homo_sapiens.GRCh37.87.exons-only.gtf \
+    vcf2curator/resources/reference/Homo_sapiens.GRCh37.87.exons-only.merged.bed
+```
 
 ### `svs` — GRIDSS structural variant VCF → Curator table
 
@@ -168,7 +203,8 @@ touching a contig outside 1–22/X/Y (with or without `chr`) are skipped.
   R step is needed.
 - **Annotations:** `--genes` (BED with gene symbol in column 4) gives
   GENE_A/GENE_B, `--cgc` gives CGC_ANN, `--curation-ann` gives CURATE (matched
-  on `--project` and `--vcftype`). `--exons` is a BED file.
+  on `--project` and `--vcftype`). `--exons` is a BED file. `--genes` and `--exons`
+  default to the bundled files.
 - **CURATOR:** with `--targets` (panel BED), an event is YES when a breakend is
   within `--target-padding` bp of a target; with `--wgs`, when either gene is in
   CGC. Germline events below `--germline-min-support` reads, and non-TRA events
@@ -315,7 +351,8 @@ vcf2curator/
 ├── utils/               # shared helpers (gridss.py, evidence.py, picard.py)
 ├── curator/             # schema.py + shared, schema-validated writer.py
 ├── resources/igv/       # bundled IGV files (session templates, igvsnapshot.prefs)
-├── annotations/         # OncoKB / CGC / hotspot / curation loaders, BED intervals
+├── resources/reference/ # bundled annotation reference files
+├── annotations/         # CGC / hotspot / curation loaders, BED intervals
 ├── logging_config.py
 └── exceptions.py
 tests/                   # pytest suite + small synthetic fixtures/

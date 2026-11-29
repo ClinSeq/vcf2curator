@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pysam
 import pytest
 
 from vcf2curator.annotations.aminoacid import tri_to_single_aa
@@ -12,18 +13,22 @@ from vcf2curator.curator.schema import GERMLINE_COLUMNS, SOMATIC_COLUMNS, VcfTyp
 from vcf2curator.exceptions import InputValidationError
 
 
-def _somatic_parser(fixtures_dir: Path) -> SnvParser:
+def _somatic_parser(
+    fixtures_dir: Path,
+    tumor_name: str | None = "P-0001-T-01",
+    normal_name: str | None = "P-0001-N-01",
+) -> SnvParser:
     return SnvParser(
         vcftype=VcfType.SOMATIC,
-        oncokb_path=fixtures_dir / "oncokb.tsv",
         cgc_path=fixtures_dir / "cgc.tsv",
+        tumor_name=tumor_name,
+        normal_name=normal_name,
     )
 
 
 def _germline_parser(fixtures_dir: Path) -> SnvParser:
     return SnvParser(
         vcftype=VcfType.GERMLINE,
-        oncokb_path=fixtures_dir / "oncokb.tsv",
         cgc_path=fixtures_dir / "cgc.tsv",
     )
 
@@ -53,10 +58,9 @@ def test_somatic_happy_path(fixtures_dir: Path) -> None:
     assert row["N_DP"] == 60
     assert row["N_ALT"] == 2
     assert row["CGC_ANN"] == "oncogene"
-    assert row["NUM_TOOLS"] == 2
+    assert "NUM_TOOLS" not in row
     assert row["RSID"] == "rs113488022"
-    # OncoKB is emitted as the raw [oncogenicity, effect, pmids] entry.
-    assert row["OncoKB"] == ["Oncogenic", "Gain-of-function", "12345"]
+    assert "OncoKB" not in row
 
 
 def test_germline_happy_path(fixtures_dir: Path) -> None:
@@ -97,3 +101,100 @@ def test_validate_rejects_missing_csq(fixtures_dir: Path) -> None:
     parser = _somatic_parser(fixtures_dir)
     with pytest.raises(InputValidationError):
         parser.validate(fixtures_dir / "no_csq.vcf")
+
+
+def _renamed_vcf(src: Path, dst: Path, renames: dict[str, str]) -> Path:
+    text = src.read_text(encoding="utf-8")
+    for old, new in renames.items():
+        text = text.replace(old, new)
+    dst.write_text(text, encoding="utf-8")
+    return dst
+
+
+def test_somatic_samples_come_from_given_names_not_naming_convention(
+    fixtures_dir: Path, tmp_path: Path
+) -> None:
+    # Neutral names: nothing like "-N-" to infer tumor/normal from.
+    vcf = _renamed_vcf(
+        fixtures_dir / "somatic.vcf",
+        tmp_path / "somatic.vcf",
+        {"P-0001-N-01": "sampleA", "P-0001-T-01": "sampleB"},
+    )
+    row = next(_somatic_parser(fixtures_dir, "sampleB", "sampleA").parse(vcf))
+    assert (row["T_DP"], row["N_DP"]) == (120, 60)
+
+    # Swapping the names swaps the columns: assignment follows the options only.
+    swapped = next(_somatic_parser(fixtures_dir, "sampleA", "sampleB").parse(vcf), None)
+    assert swapped is not None
+    assert (swapped["T_DP"], swapped["N_DP"]) == (60, 120)
+
+
+@pytest.mark.parametrize(
+    ("tumor", "normal"),
+    [(None, None), ("P-0001-T-01", None), (None, "P-0001-N-01")],
+)
+def test_somatic_requires_both_names(
+    fixtures_dir: Path, tumor: str | None, normal: str | None
+) -> None:
+    parser = _somatic_parser(fixtures_dir, tumor, normal)
+    with pytest.raises(InputValidationError, match="--tumor-name and --normal-name"):
+        list(parser.parse(fixtures_dir / "somatic.vcf"))
+
+
+def test_unknown_sample_name_raises(fixtures_dir: Path) -> None:
+    parser = _somatic_parser(fixtures_dir, "NOPE", "P-0001-N-01")
+    with pytest.raises(InputValidationError, match="not found in VCF header"):
+        list(parser.parse(fixtures_dir / "somatic.vcf"))
+
+
+def test_same_tumor_and_normal_name_raises(fixtures_dir: Path) -> None:
+    parser = _somatic_parser(fixtures_dir, "P-0001-N-01", "P-0001-N-01")
+    with pytest.raises(InputValidationError, match="must differ"):
+        list(parser.parse(fixtures_dir / "somatic.vcf"))
+
+
+def test_germline_with_explicit_normal_name(fixtures_dir: Path) -> None:
+    parser = SnvParser(
+        vcftype=VcfType.GERMLINE,
+        cgc_path=fixtures_dir / "cgc.tsv",
+        normal_name="P-0002-N-01",
+    )
+    rows = list(parser.parse(fixtures_dir / "germline.vcf"))
+    assert len(rows) == 1
+    assert rows[0]["N_DP"] == 30
+
+
+def test_germline_tumor_name_without_normal_raises(fixtures_dir: Path) -> None:
+    parser = SnvParser(
+        vcftype=VcfType.GERMLINE,
+        tumor_name="P-0002-N-01",
+    )
+    with pytest.raises(InputValidationError, match="without --normal-name"):
+        list(parser.parse(fixtures_dir / "germline.vcf"))
+
+
+def test_fixture_reproduces_mixed_header_failure(fixtures_dir: Path) -> None:
+    # Guard: plain pysam must reject the fixture, or the next test proves nothing.
+    with pytest.raises(OSError):
+        with pysam.VariantFile(str(fixtures_dir / "somatic.mixed_header.vcf")) as vcf:
+            for _ in vcf:
+                pass
+
+
+def test_mixed_header_vcf_parses_like_clean_vcf(fixtures_dir: Path) -> None:
+    # Mutect2 declares SB as 4 integers; SAGE records carry one float. Unused
+    # fields are relaxed in memory, so the rows match the clean fixture.
+    parser = _somatic_parser(fixtures_dir)
+    mixed = list(parser.parse(fixtures_dir / "somatic.mixed_header.vcf"))
+    clean = list(parser.parse(fixtures_dir / "somatic.vcf"))
+    assert mixed == clean
+    assert len(mixed) == 1
+
+
+def test_mistyped_used_field_raises_clean_error(fixtures_dir: Path, tmp_path: Path) -> None:
+    # AD is read by snvs, so it is not relaxed: a float AD must fail cleanly.
+    vcf = _renamed_vcf(
+        fixtures_dir / "somatic.vcf", tmp_path / "bad_ad.vcf", {"120:80,40": "120:80.5,40"}
+    )
+    with pytest.raises(InputValidationError, match="Could not parse VCF"):
+        list(_somatic_parser(fixtures_dir).parse(vcf))

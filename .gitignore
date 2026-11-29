@@ -21,6 +21,7 @@ coverage.xml
 # Local data & outputs
 *.curator.tsv
 *.out.tsv
+testdata/
 /tmp/
 
 # OS / editor

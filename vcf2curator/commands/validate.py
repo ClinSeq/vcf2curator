@@ -28,7 +28,7 @@ def validate(
     logger = configure_logging(verbose=verbose, quiet=quiet)
     try:
         # Validation only inspects the VCF header, so no annotation resources are needed.
-        SnvParser(vcftype=VcfType.SOMATIC, oncokb_path="").validate(input_file)
+        SnvParser(vcftype=VcfType.SOMATIC).validate(input_file)
     except Vcf2CuratorError as exc:
         fail(exc)
     logger.info("%s is a valid VEP-annotated VCF", input_file)

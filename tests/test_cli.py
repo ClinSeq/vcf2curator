@@ -36,8 +36,10 @@ def test_snvs_end_to_end(fixtures_dir: Path, tmp_path: Path) -> None:
             str(out),
             "--vcftype",
             "somatic",
-            "--oncokb",
-            str(fixtures_dir / "oncokb.tsv"),
+            "--tumor-name",
+            "P-0001-T-01",
+            "--normal-name",
+            "P-0001-N-01",
             "--cgc",
             str(fixtures_dir / "cgc.tsv"),
         ],
@@ -46,6 +48,32 @@ def test_snvs_end_to_end(fixtures_dir: Path, tmp_path: Path) -> None:
     lines = out.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "\t".join(SOMATIC_COLUMNS)
     assert len(lines) == 2  # header + one kept variant
+
+
+def test_snvs_uses_bundled_references_by_default(fixtures_dir: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out.curator.tsv"
+    result = runner.invoke(
+        app,
+        [
+            "snvs",
+            "--input",
+            str(fixtures_dir / "somatic.vcf"),
+            "--output",
+            str(out),
+            "--vcftype",
+            "somatic",
+            "--tumor-name",
+            "P-0001-T-01",
+            "--normal-name",
+            "P-0001-N-01",
+        ],
+    )
+    assert result.exit_code == 0, result.stdout
+    header, row = (line.split("\t") for line in out.read_text(encoding="utf-8").splitlines())
+    cells = dict(zip(header, row, strict=True))
+    # BRAF V600E: CGC "ONCO" and a hotspot in the bundled tables.
+    assert cells["CGC_ANN"] == "ONCO"
+    assert cells["HOTSPOT"] == "Hotspot"
 
 
 def test_snvs_dry_run_writes_nothing(fixtures_dir: Path, tmp_path: Path) -> None:
@@ -60,8 +88,10 @@ def test_snvs_dry_run_writes_nothing(fixtures_dir: Path, tmp_path: Path) -> None
             str(out),
             "--vcftype",
             "somatic",
-            "--oncokb",
-            str(fixtures_dir / "oncokb.tsv"),
+            "--tumor-name",
+            "P-0001-T-01",
+            "--normal-name",
+            "P-0001-N-01",
             "--dry-run",
         ],
     )
@@ -131,6 +161,17 @@ def test_svs_end_to_end_with_evidence_bam(fixtures_dir: Path, sv_bam: Path, tmp_
     assert len(lines) == 1 + 5  # the DUP event fails SAME_START_READS
     assert evidence.exists()
     assert Path(str(evidence) + ".bai").exists()
+
+
+def test_svs_uses_bundled_references_by_default(fixtures_dir: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out.sv.tsv"
+    args = [a for a in _svs_args(fixtures_dir, out, "--wgs")]
+    for option in ("--cgc", "--genes", "--exons"):
+        i = args.index(option)
+        del args[i : i + 2]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.stdout
+    assert out.read_text(encoding="utf-8").splitlines()[0] == "\t".join(SV_COLUMNS)
 
 
 def test_svs_dry_run_writes_nothing(fixtures_dir: Path, tmp_path: Path) -> None:

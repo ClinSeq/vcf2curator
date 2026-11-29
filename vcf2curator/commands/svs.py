@@ -46,6 +46,13 @@ from vcf2curator.curator.schema import SV_COLUMNS, VcfType
 from vcf2curator.curator.writer import CuratorWriter, Row
 from vcf2curator.exceptions import InputValidationError, Vcf2CuratorError
 from vcf2curator.logging_config import configure_logging, get_logger
+from vcf2curator.resources.reference import (
+    DEFAULT_CGC,
+    DEFAULT_CURATION,
+    DEFAULT_EXONS,
+    DEFAULT_GENES,
+    default_label,
+)
 from vcf2curator.utils.evidence import (
     AlignmentsByName,
     collect_alignments,
@@ -396,13 +403,33 @@ def svs(
     genes: Annotated[
         Path,
         typer.Option(
-            "--genes", exists=True, dir_okay=False, help="Genes BED (chrom, start, end, symbol)."
+            "--genes",
+            exists=True,
+            dir_okay=False,
+            help="Genes BED (chrom, start, end, symbol).",
+            show_default=default_label("genes"),
         ),
-    ],
-    exons: Annotated[Path, typer.Option("--exons", exists=True, dir_okay=False, help="Exons BED.")],
+    ] = DEFAULT_GENES,
+    exons: Annotated[
+        Path,
+        typer.Option(
+            "--exons",
+            exists=True,
+            dir_okay=False,
+            help="Exons BED.",
+            show_default=default_label("exons"),
+        ),
+    ] = DEFAULT_EXONS,
     cgc: Annotated[
-        Path, typer.Option("--cgc", exists=True, dir_okay=False, help="Cancer Gene Census TSV.")
-    ],
+        Path,
+        typer.Option(
+            "--cgc",
+            exists=True,
+            dir_okay=False,
+            help="Cancer Gene Census TSV.",
+            show_default=default_label("cgc"),
+        ),
+    ] = DEFAULT_CGC,
     targets: Annotated[
         Path | None,
         typer.Option(
@@ -413,11 +440,15 @@ def svs(
         bool, typer.Option("--wgs", help="Whole-genome data: CURATOR uses CGC genes.")
     ] = False,
     curation: Annotated[
-        Path | None,
+        Path,
         typer.Option(
-            "--curation-ann", exists=True, dir_okay=False, help="Curation annotation CSV."
+            "--curation-ann",
+            exists=True,
+            dir_okay=False,
+            help="Curation annotation CSV.",
+            show_default=default_label("curation"),
         ),
-    ] = None,
+    ] = DEFAULT_CURATION,
     bam: Annotated[
         Path | None,
         typer.Option(
@@ -468,7 +499,7 @@ def svs(
             exons=load_bed(exons),
             cgc=load_cgc_by_symbol(cgc),
             targets=load_bed(targets) if targets else None,
-            curation=load_curation(curation) if curation else None,
+            curation=load_curation(curation),
         )
         events = read_events(input_file, vcftype, need_read_names=bam is not None)
         alignments: AlignmentsByName = {}
