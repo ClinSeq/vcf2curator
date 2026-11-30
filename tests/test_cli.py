@@ -218,34 +218,65 @@ def _igv_inputs(tmp_path: Path) -> list[str]:
     ]
 
 
-def test_igv_session_then_relocate(tmp_path: Path) -> None:
+def test_igv_session_snvs_then_relocate(tmp_path: Path) -> None:
     outdir = tmp_path / "igv" / "sample"
-    result = runner.invoke(app, ["igv-session", "--outdir", str(outdir), *_igv_inputs(tmp_path)])
+    args = ["igv-session", "snvs", "--outdir", str(outdir), *_igv_inputs(tmp_path)]
+    result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
     snv = outdir / "igv_session_snps.xml"
-    sv = outdir / "igv_session_sv.xml"
     assert str(tmp_path / "P-1-T-01.bam") in snv.read_text()
+    assert "somatic.vcf" in snv.read_text()
     assert "bins.bedGraph" not in snv.read_text()  # empty input skipped
+    assert not (outdir / "igv_session_sv.xml").exists()
 
-    result = runner.invoke(
-        app, ["igv-relocate", str(snv), str(sv), "--replace", f"{tmp_path}=/mnt/moved"]
-    )
+    result = runner.invoke(app, ["igv-relocate", str(snv), "--replace", f"{tmp_path}=/mnt/moved"])
     assert result.exit_code == 0, result.output
     assert "/mnt/moved/P-1-T-01.bam" in snv.read_text()
     assert str(tmp_path) not in snv.read_text()
 
 
-def test_igv_session_dry_run_writes_nothing(tmp_path: Path) -> None:
+def test_igv_session_svs_takes_its_own_bams(tmp_path: Path) -> None:
+    outdir = tmp_path / "igv"
+    evidence = tmp_path / "P-1-T-01.evidence.bam"
+    evidence.write_text("x")
+    reference_and_bam = _igv_inputs(tmp_path)[:4]  # --reference-dir and --tumor-bam
+    args = ["igv-session", "svs", "--outdir", str(outdir), *reference_and_bam]
+    result = runner.invoke(app, [*args, "--tumor-evidence-bam", str(evidence)])
+    assert result.exit_code == 0, result.output
+    sv = (outdir / "igv_session_sv.xml").read_text()
+    assert str(evidence) in sv
+    assert not (outdir / "igv_session_snps.xml").exists()
+
+
+@pytest.mark.parametrize(
+    ("subcommand", "option"),
+    [("svs", "--somatic-vcf"), ("snvs", "--tumor-evidence-bam")],
+)
+def test_igv_session_rejects_other_sessions_options(
+    tmp_path: Path, subcommand: str, option: str
+) -> None:
+    other = tmp_path / "other"
+    other.write_text("x")
+    args = ["igv-session", subcommand, "--outdir", str(tmp_path / "out")]
+    args += ["--reference-dir", str(tmp_path), option, str(other)]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2
+
+
+@pytest.mark.parametrize("subcommand", ["snvs", "svs"])
+def test_igv_session_dry_run_writes_nothing(tmp_path: Path, subcommand: str) -> None:
     outdir = tmp_path / "out"
-    args = ["igv-session", "--outdir", str(outdir), "--dry-run", *_igv_inputs(tmp_path)]
+    inputs = _igv_inputs(tmp_path)[:4]  # --reference-dir and --tumor-bam
+    args = ["igv-session", subcommand, "--outdir", str(outdir), "--dry-run", *inputs]
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
     assert not outdir.exists()
 
 
-def test_igv_session_without_inputs_fails(tmp_path: Path) -> None:
-    args = ["igv-session", "--outdir", str(tmp_path / "out"), "--reference-dir", str(tmp_path)]
-    result = runner.invoke(app, args)
+@pytest.mark.parametrize("subcommand", ["snvs", "svs"])
+def test_igv_session_without_inputs_fails(tmp_path: Path, subcommand: str) -> None:
+    args = ["igv-session", subcommand, "--outdir", str(tmp_path / "out")]
+    result = runner.invoke(app, [*args, "--reference-dir", str(tmp_path)])
     assert result.exit_code == 3
 
 

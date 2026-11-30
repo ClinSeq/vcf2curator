@@ -1,12 +1,17 @@
-"""``igv-session`` command: per-sample input files -> IGV session XML files.
+"""``igv-session`` commands: per-sample input files -> IGV session XML files.
 
-Replaces the session part of the legacy ``generate_symlinks.py``. Writes
-``igv_session_snps.xml`` and ``igv_session_sv.xml`` into ``--outdir``.
+Replaces the session part of the legacy ``generate_symlinks.py``. Two
+subcommands, each writing one session into ``--outdir``:
+
+* ``igv-session snvs`` -> ``igv_session_snps.xml``
+* ``igv-session svs``  -> ``igv_session_sv.xml``
 
 Behavioural notes vs. the legacy script (intentional, flagged for review):
 
 * Inputs are given per role on the command line; no symlinks, no directory
-  scanning and no filename-regex classification.
+  scanning and no filename-regex classification. Each session takes its own
+  BAMs, so e.g. clipoverlap BAMs can go to the SNV session and nodups BAMs to
+  the SV session, as in legacy.
 * Tracks are named by role (``tDNA_segments``, ``SOMATIC VEP VCF``, ...), not
   derived from file names; BAM tracks keep the file name.
 * Only tumor/normal BAMs and GRIDSS evidence BAMs are supported. nodups,
@@ -160,15 +165,17 @@ class TrackSpec:
 
 @dataclass(frozen=True)
 class SessionLayout:
-    """Template, track order and alignment panel size for one session file.
+    """Output name, template, track order and alignment panel size for one session.
 
     Attributes:
+        filename: Session file name written into ``--outdir``.
         template: Bundled template file name.
         tracks: Tracks in display order.
         panel_height: Height of each alignment panel.
         panel_width: Width of each alignment panel.
     """
 
+    filename: str
     template: str
     tracks: tuple[TrackSpec, ...]
     panel_height: int
@@ -183,28 +190,31 @@ _CNV_AND_AFS_TRACKS = (
     TrackSpec("germline_afs", TrackKind.AFS, "SNP_tDNA"),
 )
 
-# Track order follows the legacy script.
+# Track (and Resource) order follows the legacy sessions: somatic before
+# germline, tumor before normal.
 SNV_LAYOUT = SessionLayout(
+    filename=SNV_SESSION_NAME,
     template=_SNV_TEMPLATE,
     tracks=(
         TrackSpec("tumor_bam", TrackKind.ALIGNMENT),
         TrackSpec("normal_bam", TrackKind.ALIGNMENT),
         *_CNV_AND_AFS_TRACKS,
-        TrackSpec("germline_vcf", TrackKind.VCF, "GERMLINE VEP VCF"),
         TrackSpec("somatic_vcf", TrackKind.VCF, "SOMATIC VEP VCF"),
+        TrackSpec("germline_vcf", TrackKind.VCF, "GERMLINE VEP VCF"),
     ),
     panel_height=250,
     panel_width=1800,
 )
 
 SV_LAYOUT = SessionLayout(
+    filename=SV_SESSION_NAME,
     template=_SV_TEMPLATE,
     tracks=(
         TrackSpec("tumor_bam", TrackKind.ALIGNMENT),
         TrackSpec("normal_bam", TrackKind.ALIGNMENT),
-        *_CNV_AND_AFS_TRACKS,
-        TrackSpec("normal_evidence_bam", TrackKind.ALIGNMENT),
         TrackSpec("tumor_evidence_bam", TrackKind.ALIGNMENT),
+        TrackSpec("normal_evidence_bam", TrackKind.ALIGNMENT),
+        *_CNV_AND_AFS_TRACKS,
     ),
     panel_height=50,
     panel_width=2543,
@@ -362,6 +372,51 @@ def _read_template(custom: Path | None, bundled: str) -> str:
         raise InputValidationError(f"Could not read template {custom}: {exc}") from exc
 
 
+# -- writing ----------------------------------------------------------------
+
+
+def write_session(
+    layout: SessionLayout,
+    inputs: SessionInputs,
+    *,
+    outdir: Path,
+    reference_dir: Path,
+    genome: str,
+    path_style: PathStyle,
+    template: Path | None,
+    dry_run: bool,
+) -> None:
+    """Validate the inputs, render one session and write it to ``outdir``.
+
+    Domain errors are logged and exit non-zero via ``fail``.
+    """
+    try:
+        if all(getattr(inputs, f.name) is None for f in fields(inputs)):
+            raise InputValidationError("No input files given.")
+        inputs = drop_empty_inputs(inputs)
+        _warn_missing_bam_indexes(inputs)
+        _warn_missing_reference_dir(reference_dir)
+        xml = render_session(
+            _read_template(template, layout.template),
+            layout,
+            inputs,
+            outdir=outdir,
+            path_style=path_style,
+            genome=genome,
+            reference_dir=reference_dir,
+        )
+    except Vcf2CuratorError as exc:
+        fail(exc)
+
+    output = outdir / layout.filename
+    if dry_run:
+        logger.info("Dry run: would write %s", output)
+        return
+    outdir.mkdir(parents=True, exist_ok=True)
+    output.write_text(xml, encoding="utf-8")
+    logger.info("Wrote %s", output)
+
+
 # -- CLI --------------------------------------------------------------------
 
 
@@ -369,65 +424,119 @@ def _file_option(flag: str, help_text: str) -> Any:
     return typer.Option(flag, exists=True, dir_okay=False, help=help_text)
 
 
-def igv_session(
-    outdir: Annotated[Path, typer.Option("--outdir", "-o", help="Directory for the sessions.")],
-    reference_dir: Annotated[
-        Path,
-        typer.Option(
-            "--reference-dir", file_okay=False, help="Directory with the reference tracks."
-        ),
-    ],
-    genome: Annotated[str, typer.Option("--genome", help="IGV genome ID.")] = "hg19",
-    tumor_bam: Annotated[Path | None, _file_option("--tumor-bam", "Tumor BAM.")] = None,
-    normal_bam: Annotated[Path | None, _file_option("--normal-bam", "Normal BAM.")] = None,
-    tumor_evidence_bam: Annotated[
-        Path | None,
-        _file_option("--tumor-evidence-bam", "Tumor GRIDSS evidence BAM (SV session)."),
-    ] = None,
-    normal_evidence_bam: Annotated[
-        Path | None,
-        _file_option("--normal-evidence-bam", "Normal GRIDSS evidence BAM (SV session)."),
-    ] = None,
-    tumor_segments: Annotated[
-        Path | None, _file_option("--tumor-segments", "Tumor CNV segments bedGraph.")
-    ] = None,
-    tumor_bins: Annotated[
-        Path | None, _file_option("--tumor-bins", "Tumor CNV bins bedGraph.")
-    ] = None,
-    normal_segments: Annotated[
-        Path | None, _file_option("--normal-segments", "Normal CNV segments bedGraph.")
-    ] = None,
-    normal_bins: Annotated[
-        Path | None, _file_option("--normal-bins", "Normal CNV bins bedGraph.")
-    ] = None,
-    germline_afs: Annotated[
-        Path | None,
-        _file_option("--germline-afs", "Germline SNP allele frequencies bedGraph."),
-    ] = None,
-    somatic_vcf: Annotated[
-        Path | None, _file_option("--somatic-vcf", "Somatic VEP VCF (SNV session).")
-    ] = None,
+igv_session_app = typer.Typer(
+    no_args_is_help=True,
+    help="Write an IGV session file (SNV or SV) for one sample's results.",
+)
+
+# Options shared by both subcommands.
+OutdirOpt = Annotated[Path, typer.Option("--outdir", "-o", help="Directory for the session file.")]
+ReferenceDirOpt = Annotated[
+    Path,
+    typer.Option("--reference-dir", file_okay=False, help="Directory with the reference tracks."),
+]
+GenomeOpt = Annotated[str, typer.Option("--genome", help="IGV genome ID.")]
+TumorBamOpt = Annotated[Path | None, _file_option("--tumor-bam", "Tumor BAM.")]
+NormalBamOpt = Annotated[Path | None, _file_option("--normal-bam", "Normal BAM.")]
+TumorSegmentsOpt = Annotated[
+    Path | None, _file_option("--tumor-segments", "Tumor CNV segments bedGraph.")
+]
+TumorBinsOpt = Annotated[Path | None, _file_option("--tumor-bins", "Tumor CNV bins bedGraph.")]
+NormalSegmentsOpt = Annotated[
+    Path | None, _file_option("--normal-segments", "Normal CNV segments bedGraph.")
+]
+NormalBinsOpt = Annotated[Path | None, _file_option("--normal-bins", "Normal CNV bins bedGraph.")]
+GermlineAfsOpt = Annotated[
+    Path | None, _file_option("--germline-afs", "Germline SNP allele frequencies bedGraph.")
+]
+TargetsOpt = Annotated[Path | None, _file_option("--targets", "Capture targets BED.")]
+PathStyleOpt = Annotated[
+    PathStyle,
+    typer.Option("--path-style", help="Write input paths absolute or relative to --outdir."),
+]
+TemplateOpt = Annotated[
+    Path | None, _file_option("--template", "Override the bundled session template.")
+]
+DryRunOpt = Annotated[
+    bool, typer.Option("--dry-run", help="Validate inputs without writing the session.")
+]
+
+
+@igv_session_app.command("snvs")
+def snvs(
+    outdir: OutdirOpt,
+    reference_dir: ReferenceDirOpt,
+    genome: GenomeOpt = "hg19",
+    tumor_bam: TumorBamOpt = None,
+    normal_bam: NormalBamOpt = None,
+    tumor_segments: TumorSegmentsOpt = None,
+    tumor_bins: TumorBinsOpt = None,
+    normal_segments: NormalSegmentsOpt = None,
+    normal_bins: NormalBinsOpt = None,
+    germline_afs: GermlineAfsOpt = None,
+    somatic_vcf: Annotated[Path | None, _file_option("--somatic-vcf", "Somatic VEP VCF.")] = None,
     germline_vcf: Annotated[
-        Path | None, _file_option("--germline-vcf", "Germline VEP VCF (SNV session).")
+        Path | None, _file_option("--germline-vcf", "Germline VEP VCF.")
     ] = None,
-    targets: Annotated[Path | None, _file_option("--targets", "Capture targets BED.")] = None,
-    path_style: Annotated[
-        PathStyle,
-        typer.Option("--path-style", help="Write input paths absolute or relative to --outdir."),
-    ] = PathStyle.ABSOLUTE,
-    snv_template: Annotated[
-        Path | None, _file_option("--snv-template", "Override the bundled SNV template.")
-    ] = None,
-    sv_template: Annotated[
-        Path | None, _file_option("--sv-template", "Override the bundled SV template.")
-    ] = None,
-    dry_run: Annotated[
-        bool, typer.Option("--dry-run", help="Validate inputs without writing sessions.")
-    ] = False,
+    targets: TargetsOpt = None,
+    path_style: PathStyleOpt = PathStyle.ABSOLUTE,
+    template: TemplateOpt = None,
+    dry_run: DryRunOpt = False,
     verbose: VerboseOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Write IGV session files (SNV and SV) for one sample's results."""
+    """Write the SNV session (igv_session_snps.xml)."""
+    configure_logging(verbose=verbose, quiet=quiet)
+    inputs = SessionInputs(
+        tumor_bam=tumor_bam,
+        normal_bam=normal_bam,
+        tumor_segments=tumor_segments,
+        tumor_bins=tumor_bins,
+        normal_segments=normal_segments,
+        normal_bins=normal_bins,
+        germline_afs=germline_afs,
+        somatic_vcf=somatic_vcf,
+        germline_vcf=germline_vcf,
+        targets=targets,
+    )
+    write_session(
+        SNV_LAYOUT,
+        inputs,
+        outdir=outdir,
+        reference_dir=reference_dir,
+        genome=genome,
+        path_style=path_style,
+        template=template,
+        dry_run=dry_run,
+    )
+
+
+@igv_session_app.command("svs")
+def svs(
+    outdir: OutdirOpt,
+    reference_dir: ReferenceDirOpt,
+    genome: GenomeOpt = "hg19",
+    tumor_bam: TumorBamOpt = None,
+    normal_bam: NormalBamOpt = None,
+    tumor_evidence_bam: Annotated[
+        Path | None, _file_option("--tumor-evidence-bam", "Tumor GRIDSS evidence BAM.")
+    ] = None,
+    normal_evidence_bam: Annotated[
+        Path | None, _file_option("--normal-evidence-bam", "Normal GRIDSS evidence BAM.")
+    ] = None,
+    tumor_segments: TumorSegmentsOpt = None,
+    tumor_bins: TumorBinsOpt = None,
+    normal_segments: NormalSegmentsOpt = None,
+    normal_bins: NormalBinsOpt = None,
+    germline_afs: GermlineAfsOpt = None,
+    targets: TargetsOpt = None,
+    path_style: PathStyleOpt = PathStyle.ABSOLUTE,
+    template: TemplateOpt = None,
+    dry_run: DryRunOpt = False,
+    verbose: VerboseOpt = False,
+    quiet: QuietOpt = False,
+) -> None:
+    """Write the SV session (igv_session_sv.xml)."""
     configure_logging(verbose=verbose, quiet=quiet)
     inputs = SessionInputs(
         tumor_bam=tumor_bam,
@@ -439,41 +548,15 @@ def igv_session(
         normal_segments=normal_segments,
         normal_bins=normal_bins,
         germline_afs=germline_afs,
-        somatic_vcf=somatic_vcf,
-        germline_vcf=germline_vcf,
         targets=targets,
     )
-    try:
-        if all(getattr(inputs, f.name) is None for f in fields(inputs)):
-            raise InputValidationError("No input files given.")
-        inputs = drop_empty_inputs(inputs)
-        _warn_missing_bam_indexes(inputs)
-        _warn_missing_reference_dir(reference_dir)
-
-        sessions = {
-            SNV_SESSION_NAME: (SNV_LAYOUT, _read_template(snv_template, SNV_LAYOUT.template)),
-            SV_SESSION_NAME: (SV_LAYOUT, _read_template(sv_template, SV_LAYOUT.template)),
-        }
-        rendered = {
-            name: render_session(
-                template,
-                layout,
-                inputs,
-                outdir=outdir,
-                path_style=path_style,
-                genome=genome,
-                reference_dir=reference_dir,
-            )
-            for name, (layout, template) in sessions.items()
-        }
-    except Vcf2CuratorError as exc:
-        fail(exc)
-
-    if dry_run:
-        logger.info("Dry run: would write %s to %s", ", ".join(rendered), outdir)
-        return
-
-    outdir.mkdir(parents=True, exist_ok=True)
-    for name, xml in rendered.items():
-        (outdir / name).write_text(xml, encoding="utf-8")
-        logger.info("Wrote %s", outdir / name)
+    write_session(
+        SV_LAYOUT,
+        inputs,
+        outdir=outdir,
+        reference_dir=reference_dir,
+        genome=genome,
+        path_style=path_style,
+        template=template,
+        dry_run=dry_run,
+    )

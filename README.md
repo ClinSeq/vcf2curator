@@ -90,14 +90,21 @@ vcf2curator svs \
     --targets capture_targets.bed \
     --bam tumor.bam --evidence-bam sample.sv.evidence.bam
 
-# IGV session files (SNV + SV) for one sample
-vcf2curator igv-session \
+# IGV session files for one sample: SNV session and SV session, each with its own BAMs
+vcf2curator igv-session snvs \
     --outdir results/P-0001/igv \
     --reference-dir /nfs/PROBIO/for_igv --genome hg19 \
-    --tumor-bam tumor.bam --normal-bam normal.bam \
-    --tumor-evidence-bam tumor.evidence.bam \
+    --tumor-bam tumor_clipoverlap.bam --normal-bam normal_clipoverlap.bam \
     --tumor-segments tumor_segments.bedGraph --tumor-bins tumor_bins.bedGraph \
-    --somatic-vcf somatic.vep.vcf --targets capture_targets.bed
+    --somatic-vcf somatic.vep.vcf --germline-vcf germline.vep.vcf \
+    --targets capture_targets.bed
+vcf2curator igv-session svs \
+    --outdir results/P-0001/igv \
+    --reference-dir /nfs/PROBIO/for_igv --genome hg19 \
+    --tumor-bam tumor_nodups.bam --normal-bam normal_nodups.bam \
+    --tumor-evidence-bam tumor.evidence.bam --normal-evidence-bam normal.evidence.bam \
+    --tumor-segments tumor_segments.bedGraph --tumor-bins tumor_bins.bedGraph \
+    --targets capture_targets.bed
 
 # Rewrite paths in existing sessions after moving results to another server
 vcf2curator igv-relocate results/P-0001/igv/*.xml \
@@ -222,10 +229,13 @@ touching a contig outside 1–22/X/Y (with or without `chr`) are skipped.
 
 ### `igv-session` — input files → IGV session XML
 
-Writes `igv_session_snps.xml` and `igv_session_sv.xml` into `--outdir` (created
-if missing). Every input is optional, but at least one is required.
+Two subcommands, each writing one session into `--outdir` (created if missing):
+`igv-session snvs` writes `igv_session_snps.xml`, `igv-session svs` writes
+`igv_session_sv.xml`. Each takes its own BAMs, so the SNV session can use
+clipoverlap BAMs and the SV session nodups BAMs. Every input is optional, but at
+least one is required.
 
-| Track | SNV session | SV session |
+| Option | `snvs` | `svs` |
 |---|---|---|
 | `--tumor-bam`, `--normal-bam` | yes | yes |
 | `--tumor-evidence-bam`, `--normal-evidence-bam` (GRIDSS) | no | yes |
@@ -233,12 +243,13 @@ if missing). Every input is optional, but at least one is required.
 | `--somatic-vcf`, `--germline-vcf` | yes | no |
 | `--targets` (capture BED) | yes | yes |
 
+- Tracks are ordered tumor before normal and somatic before germline.
 - Missing files fail (exit 2). Empty files are skipped with a warning.
 - A warning is logged for a BAM without a `.bai` index next to it.
 - `--genome` (default `hg19`) and `--reference-dir` (reference tracks: blacklist,
   mappability, simple repeats, AR exons) fill the bundled templates in
-  `vcf2curator/resources/igv/`. Override with `--snv-template`/`--sv-template`;
-  custom templates use the same `{placeholders}`.
+  `vcf2curator/resources/igv/`. Override with `--template`; custom templates use
+  the same `{placeholders}`.
 - BAM tracks are coloured by SV type when the file name matches
   `-(N|CFDNA|T)-...(DEL|DUP|INV|TRA).bam`; grey otherwise.
 

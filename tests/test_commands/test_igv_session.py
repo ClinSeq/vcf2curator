@@ -88,8 +88,8 @@ def test_snv_session_tracks_in_order(inputs: SessionInputs, tmp_path: Path) -> N
         "tDNA_segments",
         "tDNA_bins",
         "SNP_tDNA",
-        "GERMLINE VEP VCF",
         "SOMATIC VEP VCF",
+        "GERMLINE VEP VCF",
     ]
 
 
@@ -98,8 +98,8 @@ def test_sv_session_has_evidence_bams_and_no_vcfs(inputs: SessionInputs, tmp_pat
     assert _alignment_panels(root) == [
         "P-1-T-01.bam",
         "P-1-N-01.bam",
-        "P-1-N-01.evidence.bam",
         "P-1-T-01.evidence.bam",
+        "P-1-N-01.evidence.bam",
     ]
     assert "SOMATIC VEP VCF" not in _data_track_names(root)
     assert not any(p.endswith(".vcf") for p in _resources(root))
