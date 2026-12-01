@@ -85,6 +85,7 @@ def test_somatic_panel_rows(fixtures_dir: Path) -> None:
         "SV_LENGTH": 1001,
         "SUPPORT_READS": 30,
         "VAF": "0.25",
+        "TOOL": "gridss",
         "SDID": "P-0001-T-01",
         "SAMPLE": "somatic",
         "GENE_A": "BRCA1",

@@ -390,7 +390,7 @@ class SnvParser:
         tumor = record.samples[samples.tumor]
         normal_dp, normal_alt, normal_vaf = _depth_alt_vaf(normal)
         tumor_dp, tumor_alt, tumor_vaf = _depth_alt_vaf(tumor)
-        rsid = can.get("Existing_variation", "")
+        rsid = rs_ids(can.get("Existing_variation", ""), "&")
 
         actionable = (
             impact in self.filters.impacts
@@ -483,7 +483,7 @@ class SnvParser:
             "N_ALT": normal_alt,
             "N_VAF": normal_vaf,
             "T_VAF": round(tumor_vaf, 2),
-            "RSID": record.id,
+            "RSID": rs_ids(record.id, ";"),
         }
 
 
@@ -560,6 +560,21 @@ class _SharedFields:
             "CGC_ANN": self.cgc_ann,
             "CURATE": self.curate,
         }
+
+
+def rs_ids(value: str | None, sep: str) -> str:
+    """Keep only dbSNP ``rs`` identifiers from a ``sep``-joined identifier list.
+
+    Args:
+        value: Identifier list, e.g. VEP ``Existing_variation`` or the VCF ID column.
+        sep: Separator between identifiers in ``value``.
+
+    Returns:
+        The ``rs`` identifiers joined by ``sep``; empty when there are none.
+    """
+    if not value:
+        return ""
+    return sep.join(i for i in value.split(sep) if i.startswith("rs"))
 
 
 def _canonical_csq(csq_value: Any, csq_keys: list[str]) -> dict[str, str]:

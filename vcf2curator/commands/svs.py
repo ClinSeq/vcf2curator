@@ -17,7 +17,7 @@ Behavioural notes vs. the legacy scripts (intentional, flagged for review):
 * The exon check spans the two breakends whichever comes first.
 * The evidence BAM holds only reads of events written to the table (legacy took
   every record), each alignment once.
-* The TOOL column, svcaller/svaba inputs, ``.mut`` files and IGV colour types
+* svcaller/svaba inputs, ``.mut`` files and IGV colour types
   are dropped.
 """
 
@@ -320,6 +320,7 @@ def build_row(
         "SV_LENGTH": length,
         "SUPPORT_READS": event.support,
         "VAF": event.vaf,
+        "TOOL": "gridss",
         "SDID": sdid,
         "SAMPLE": vcftype.value,
         "GENE_A": gene_a,
