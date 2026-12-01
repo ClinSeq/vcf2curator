@@ -7,6 +7,7 @@ from vcf2curator.dictionary.release import (
     read_partner_models,
     read_release,
 )
+from vcf2curator.dictionary.sv_match import SvMatch, SvMatcher, SvObservation
 
 __all__ = [
     "Build",
@@ -14,6 +15,9 @@ __all__ = [
     "Placement",
     "Placer",
     "Release",
+    "SvMatch",
+    "SvMatcher",
+    "SvObservation",
     "read_partner_models",
     "read_release",
 ]

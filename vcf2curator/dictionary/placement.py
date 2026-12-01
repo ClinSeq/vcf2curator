@@ -79,7 +79,7 @@ class _Index:
             start, end = _int(rec["start"]), _int(rec["end"])
             if start is None or end is None or start > end:
                 continue
-            chrom = norm_chrom(rec["chr"])
+            chrom = norm_chrom(str(rec["chr"]))
             values = {k: str(rec.get(k, "")) for k in keep}
             by_chrom.setdefault(chrom, []).append(_Row(order, start, end, values))
         for chrom, rows in by_chrom.items():
@@ -112,11 +112,36 @@ class _Index:
         return sorted(hits, key=lambda r: r.order)
 
 
+@dataclass(frozen=True)
+class GeneSpan:
+    """Per gene: strand, first exon of its transcript, and the span of its coding exons.
+
+    Attributes:
+        strand: ``+`` or ``-``, or empty.
+        first_exon: Bounds of the lowest-numbered exon, or ``None``.
+        coding: Lowest start and highest end of the exons carrying coding sequence, or ``None``.
+    """
+
+    strand: str
+    first_exon: tuple[int, int] | None
+    coding: tuple[int, int] | None
+
+
 @dataclass
-class _Tables:
+class PlacementTables:
+    """Gene loci, exons and introns of one gene set on one build, indexed by position.
+
+    Attributes:
+        loci: Gene loci.
+        exons: Exons of each gene's transcript.
+        introns: Introns of each gene's transcript, with phase.
+        genes: Strand, first exon and coding span per gene.
+    """
+
     loci: _Index
     exons: _Index
     introns: _Index
+    genes: dict[str, GeneSpan]
 
 
 def norm_chrom(chrom: str) -> str:
@@ -131,16 +156,55 @@ def _int(value: object) -> int | None:
         return None
 
 
-def _release_tables(release: Release, build: Build) -> _Tables:
-    role = _DECLARED_ROLE[build]
+def _gene_spans(loci: pd.DataFrame, exons: pd.DataFrame) -> dict[str, GeneSpan]:
+    """Strand from each gene's first valid locus row; first exon and coding span from its exons.
+
+    ``exons`` has ``symbol``, ``start``, ``end``, ``exon_number`` and ``coding``.
+    """
+    strand: dict[str, str] = {}
+    for rec in loci.to_dict("records"):
+        start, end = _int(rec["start"]), _int(rec["end"])
+        if start is not None and end is not None and start <= end:
+            strand.setdefault(str(rec["symbol"]), str(rec.get("strand", "")))
+    first: dict[str, tuple[int, int, int]] = {}
+    coding: dict[str, tuple[int, int]] = {}
+    for rec in exons.to_dict("records"):
+        start, end = _int(rec["start"]), _int(rec["end"])
+        if start is None or end is None or start > end:
+            continue
+        symbol = str(rec["symbol"])
+        number = _int(rec["exon_number"])
+        if number is not None and (symbol not in first or number < first[symbol][0]):
+            first[symbol] = (number, start, end)
+        if rec.get("coding", "") != "no":
+            lo, hi = coding.get(symbol, (start, end))
+            coding[symbol] = (min(lo, start), max(hi, end))
+    return {
+        symbol: GeneSpan(
+            strand=st,
+            first_exon=(first[symbol][1], first[symbol][2]) if symbol in first else None,
+            coding=coding.get(symbol),
+        )
+        for symbol, st in strand.items()
+    }
+
+
+def declared_exons(release: Release, build: Build) -> pd.DataFrame:
+    """Exons of each gene's declared transcript on a build."""
     exons = release.table(f"exons_{build}")
+    return exons[exons["transcript_role"] == _DECLARED_ROLE[build]]
+
+
+def _release_tables(release: Release, build: Build) -> PlacementTables:
+    loci = release.table(f"gene_loci_{build}")
+    exons = declared_exons(release, build)
     introns = release.table(f"introns_{build}")
-    exons = exons[exons["transcript_role"] == role]
-    introns = introns[introns["transcript_role"] == role]
-    return _Tables(
-        loci=_Index.build(release.table(f"gene_loci_{build}"), ("symbol", "hgnc_id")),
+    introns = introns[introns["transcript_role"] == _DECLARED_ROLE[build]]
+    return PlacementTables(
+        loci=_Index.build(loci, ("symbol", "hgnc_id")),
         exons=_Index.build(exons, ("symbol", "exon_number", "model_exon_number")),
         introns=_Index.build(introns, ("symbol", "intron_number", "model_intron_number", "phase")),
+        genes=_gene_spans(loci, exons),
     )
 
 
@@ -157,7 +221,30 @@ def _coding_signature(exons: pd.DataFrame) -> dict[str, str]:
     return signature
 
 
-def _partner_tables(partners: PartnerModels, build: Build, exclude: Iterable[str]) -> _Tables:
+_PARTNER_EXON_COLUMNS = (
+    "symbol",
+    "chr",
+    "start",
+    "end",
+    "exon_number",
+    "model_exon_number",
+    "own_number",
+    "coding",
+)
+_PARTNER_INTRON_COLUMNS = (
+    "symbol",
+    "chr",
+    "start",
+    "end",
+    "intron_number",
+    "model_intron_number",
+    "phase",
+)
+
+
+def _partner_tables(
+    partners: PartnerModels, build: Build, exclude: Iterable[str]
+) -> PlacementTables:
     excluded = set(exclude)
     genes = partners.tables[f"genes_{build}"]
     genes = genes[~genes["symbol"].isin(excluded)]
@@ -174,60 +261,48 @@ def _partner_tables(partners: PartnerModels, build: Build, exclude: Iterable[str
     for symbol, group in exons.groupby("symbol", sort=True):
         ordered = group.assign(_n=group["exon"].astype(int)).sort_values("_n").to_dict("records")
         modelled = symbol in own
+        chrom = chrom_of[str(symbol)]
         for e in ordered:
             exon_rows.append(
                 {
                     "symbol": symbol,
-                    "chr": chrom_of[str(symbol)],
+                    "chr": chrom,
                     "start": e["start"],
                     "end": e["end"],
                     "exon_number": "" if modelled else e["exon"],
                     "model_exon_number": e["exon"] if modelled else "",
+                    "own_number": e["exon"],
+                    "coding": "yes" if e["cds_start"] != "" else "no",
                 }
             )
         for a, z in zip(ordered, ordered[1:], strict=False):
-            phase = (
-                str(int(a["cds_end"]) % 3) if a["cds_end"] != "" and z["cds_start"] != "" else ""
-            )
+            coding_gap = a["cds_end"] != "" and z["cds_start"] != ""
             intron_rows.append(
                 {
                     "symbol": symbol,
-                    "chr": chrom_of[str(symbol)],
+                    "chr": chrom,
                     "start": str(min(int(a["end"]), int(z["end"])) + 1),
                     "end": str(max(int(a["start"]), int(z["start"])) - 1),
                     "intron_number": "" if modelled else a["exon"],
                     "model_intron_number": a["exon"] if modelled else "",
-                    "phase": phase,
+                    "phase": str(int(a["cds_end"]) % 3) if coding_gap else "",
                 }
             )
-    return _Tables(
+    exon_table = pd.DataFrame(exon_rows, columns=list(_PARTNER_EXON_COLUMNS))
+    intron_table = pd.DataFrame(intron_rows, columns=list(_PARTNER_INTRON_COLUMNS))
+    return PlacementTables(
         loci=_Index.build(genes, ("symbol", "hgnc_id")),
-        exons=_Index.build(
-            pd.DataFrame(
-                exon_rows,
-                columns=["symbol", "chr", "start", "end", "exon_number", "model_exon_number"],
-            ),
-            ("symbol", "exon_number", "model_exon_number"),
-        ),
+        exons=_Index.build(exon_table, ("symbol", "exon_number", "model_exon_number")),
         introns=_Index.build(
-            pd.DataFrame(
-                intron_rows,
-                columns=[
-                    "symbol",
-                    "chr",
-                    "start",
-                    "end",
-                    "intron_number",
-                    "model_intron_number",
-                    "phase",
-                ],
-            ),
-            ("symbol", "intron_number", "model_intron_number", "phase"),
+            intron_table, ("symbol", "intron_number", "model_intron_number", "phase")
         ),
+        # The first exon and the coding span follow the transcript's own exon numbers.
+        genes=_gene_spans(genes, exon_table.assign(exon_number=exon_table["own_number"])),
     )
 
 
-def _place(tables: _Tables, chrom: str, pos: int, placed_by: str) -> list[Placement]:
+def place_on(tables: PlacementTables, chrom: str, pos: int, placed_by: str) -> list[Placement]:
+    """Every gene of ``tables`` whose locus holds the position, in table order."""
     loci = tables.loci.holding(chrom, pos)
     if not loci:
         return []
@@ -273,16 +348,18 @@ class Placer:
         self, release: Release, build: Build, partners: PartnerModels | None = None
     ) -> None:
         self.build = build
-        self._release = _release_tables(release, build)
-        self._partners: _Tables | None = None
+        self.release_tables = _release_tables(release, build)
+        self.partner_tables: PlacementTables | None = None
         if partners is not None:
             # A release gene without coordinates on this build is placed on the partner tables.
-            self._partners = _partner_tables(partners, build, self._release.loci.symbols())
+            self.partner_tables = _partner_tables(
+                partners, build, self.release_tables.loci.symbols()
+            )
 
     def place(self, chrom: str, pos: int) -> list[Placement]:
         """Genes holding a breakend, release genes first; partner genes only when none."""
         c = norm_chrom(chrom)
-        found = _place(self._release, c, pos, "release")
-        if not found and self._partners is not None:
-            found = _place(self._partners, c, pos, "partner_model")
+        found = place_on(self.release_tables, c, pos, "release")
+        if not found and self.partner_tables is not None:
+            found = place_on(self.partner_tables, c, pos, "partner_model")
         return found
