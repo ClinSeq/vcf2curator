@@ -380,3 +380,31 @@ def test_qc_bad_option_combinations(fixtures_dir: Path, tmp_path: Path, case: st
     result = runner.invoke(app, ["qc", "-o", str(out), *args])
     assert result.exit_code == 3, result.stdout
     assert not out.exists()
+
+
+def test_svs_with_dictionary_names_exons(
+    fixtures_dir: Path, tmp_path: Path, made_up_release: Path, made_up_partners: Path
+) -> None:
+    out = tmp_path / "out.sv.tsv"
+    args = _svs_args(
+        fixtures_dir,
+        out,
+        "--wgs",
+        "--dictionary",
+        str(made_up_release),
+        "--partner-models",
+        str(made_up_partners),
+    )
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.stdout
+    assert "GENEA ex1\tGENEA ex2" in out.read_text(encoding="utf-8")
+
+
+def test_svs_partner_models_need_dictionary(
+    fixtures_dir: Path, tmp_path: Path, made_up_partners: Path
+) -> None:
+    out = tmp_path / "out.sv.tsv"
+    args = _svs_args(fixtures_dir, out, "--wgs", "--partner-models", str(made_up_partners))
+    result = runner.invoke(app, args)
+    assert result.exit_code == 3
+    assert not out.exists()
