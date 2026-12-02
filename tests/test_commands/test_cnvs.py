@@ -37,16 +37,14 @@ def test_dictionary_candidates_in_curate_every_column_kept(
     for given, written in zip(_CNS.splitlines()[1:], lines[1:], strict=True):
         assert written.startswith(given + "\t")
     curate = [line.split("\t")[-1] for line in lines[1:]]
-    assert curate == ["AMP: GENEA_upstream_enhancer GENEA", "HOMDEL: GENEA", ""]
+    assert curate == ["GENEA_upstream_enhancer GENEA", "GENEA", ""]
 
 
 def test_existing_curate_is_replaced_in_place(tmp_path: Path, made_up_cn_release: Path) -> None:
     cns = "chromosome\tstart\tend\tgene\tlog2\tcurate\tprobes\n1\t800\t1050\tGENEA\t0.5\told\t4\n"
     code, text = _run(tmp_path, cns, "--dictionary", str(made_up_cn_release))
     assert code == 0
-    assert text.splitlines()[1] == (
-        "1\t800\t1050\tGENEA\t0.5\tAMP: GENEA_upstream_enhancer GENEA\t4"
-    )
+    assert text.splitlines()[1] == ("1\t800\t1050\tGENEA\t0.5\tGENEA_upstream_enhancer GENEA\t4")
 
 
 def test_without_dictionary_curate_comes_from_the_curation_table(tmp_path: Path) -> None:

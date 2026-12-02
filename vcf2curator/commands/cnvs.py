@@ -4,8 +4,8 @@ Every column and every value of the input is written back unchanged; only ``cura
 is filled (replaced when present, appended last otherwise). Without a Dictionary
 release, ``curate`` lists the curation table's comments for the genes in the ``gene``
 column, as the pipelines' ``annotate_cnvs.py`` does. With ``--dictionary``, ``curate``
-lists the genes a curator may review on the segment: ``AMP: ...`` above log2 0,
-``HOMDEL: ...`` below (see :mod:`vcf2curator.dictionary.cn_readings`).
+lists the genes a curator may review on the segment: amplification candidates above
+log2 0, homozygous-deletion candidates below (see :mod:`vcf2curator.dictionary.cn_readings`).
 """
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ def _int(value: str) -> int | None:
 
 
 def dictionary_curate(table: CnsTable, matcher: SegmentMatcher) -> list[str]:
-    """The AMP or HOMDEL candidates of each segment."""
+    """The amplification or homozygous-deletion candidates of each segment."""
     out = []
     chroms, starts, ends, log2s = (table.column(c) for c in REQUIRED)
     for chrom, start, end, log2 in zip(chroms, starts, ends, log2s, strict=True):

@@ -263,14 +263,15 @@ vcf2curator cnvs -i sample.cns -o sample_ann.cns --dictionary /path/to/release -
 - Without `--dictionary`, `curate` lists `--curation-ann` comments for the genes in
   the `gene` column, matched on `--project` (default `PANCANCER`) and `--vcftype`.
 - With `--dictionary`, `curate` lists the genes a curator may review on the segment;
-  it is not a call. Above log2 0, `AMP: <genes>`: genes with an amplification item
-  whose exons the segment overlaps, and amplification regions by name (spaces as `_`).
-  Below log2 0, `HOMDEL: <genes>`: genes with a homozygous-deletion or
+  it is not a call. Above log2 0, the amplification candidates: genes with an
+  amplification item whose exons the segment overlaps, and amplification regions by
+  name (spaces as `_`). Below log2 0, the homozygous-deletion candidates: genes with a
+  homozygous-deletion or
   loss-of-function item whose transcript's exons the segment overlaps, and
   intragenic-deletion items any of whose named exons it overlaps, as `EGFR(ex2-7)`.
-  Entries are in genomic order, separated by spaces, e.g. `AMP: KRAS`,
-  `HOMDEL: CDKN2A CDKN2B`. Provisional bounds (`vcf2curator/dictionary/provisional.py`):
-  no list on a segment longer than 20 Mb (AMP) or 10 Mb (HOMDEL).
+  Entries are in genomic order, separated by spaces, e.g. `KRAS`, `CDKN2A CDKN2B`.
+  Provisional bounds (`vcf2curator/dictionary/provisional.py`):
+  no list on a segment longer than 20 Mb (log2 above 0) or 10 Mb (below 0).
 
 ### `igv-session` — input files → IGV session XML
 
