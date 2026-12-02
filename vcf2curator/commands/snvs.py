@@ -24,6 +24,14 @@ Behavioural notes vs. the original script (intentional, flagged for review):
   given.
 * The IGVnav symlink side-effect and the unused ``--vardict`` input are dropped.
 * The ``NUM_TOOLS`` column is dropped.
+* ``ASSESSMENT`` is the last column, empty without ``--dictionary``.
+* With ``--dictionary`` every record is matched to the release's small-variant and
+  loss-of-function items (:mod:`vcf2curator.dictionary.small_match`); HOTSPOT,
+  ASSESSMENT and CURATE come from the matches
+  (:mod:`vcf2curator.dictionary.small_readings`), CGC_ANN is empty, and the hotspot
+  tables, the curation table and the hardcoded non-coding loci are not read. A somatic
+  record is kept when the legacy rule admits it or any item matched; on whole-genome
+  germline data, the gene gate is a release gene instead of a Cancer Gene Census gene.
 * Header definitions of FORMAT/INFO fields this command never reads are relaxed
   in memory to ``Number=.,Type=String`` before records are parsed. Merged
   multi-caller VCFs (e.g. Mutect2's ``SB`` header with SAGE's float ``SB``
@@ -52,6 +60,16 @@ from vcf2curator.annotations.hotspot import (
 from vcf2curator.commands._shared import QuietOpt, VerboseOpt, fail
 from vcf2curator.curator.schema import VcfType, columns_for
 from vcf2curator.curator.writer import CuratorWriter, Row
+from vcf2curator.dictionary import Build, Release, read_release
+from vcf2curator.dictionary.small_match import (
+    SmallMatch,
+    SmallObservation,
+    SmallVariantMatcher,
+    SymbolNormaliser,
+    hgvsp_short,
+    vep_consequence,
+)
+from vcf2curator.dictionary.small_readings import SmallReader, SmallReading
 from vcf2curator.exceptions import InputValidationError, Vcf2CuratorError
 from vcf2curator.logging_config import configure_logging, get_logger
 from vcf2curator.resources.reference import (
@@ -124,6 +142,9 @@ class SnvParser:
             somatic VCFs; optional for germline.
         normal_name: Normal sample name as in the VCF header. Required for
             somatic VCFs; optional for germline.
+        dictionary: Dictionary release; when given, HOTSPOT, ASSESSMENT and CURATE
+            come from its items and the other resources are not read.
+        build: Genome build of the VCF, for ``dictionary``.
     """
 
     vcftype: VcfType
@@ -135,6 +156,8 @@ class SnvParser:
     filters: SnvFilterConfig = field(default_factory=SnvFilterConfig)
     tumor_name: str | None = None
     normal_name: str | None = None
+    dictionary: Release | None = None
+    build: Build = Build.HG19
 
     def columns(self) -> tuple[str, ...]:
         """Return the Curator columns for this VCF type."""
@@ -143,6 +166,8 @@ class SnvParser:
     # -- resource loading ---------------------------------------------------
 
     def _load_resources(self) -> _Resources:
+        if self.dictionary is not None:
+            return _Resources({}, None, None, None)
         cgc: CgcLookup = load_cgc(self.cgc_path) if self.cgc_path else {}
         hotspot_snv = load_hotspot(self.hotspot_snv_path, "snv") if self.hotspot_snv_path else None
         hotspot_indel = (
@@ -242,6 +267,7 @@ class SnvParser:
     def parse(self, input_path: str | Path) -> Iterator[Row]:
         """Yield Curator rows parsed from a VEP-annotated VCF."""
         resources = self._load_resources()
+        readings = self._dictionary_readings(input_path) if self.dictionary is not None else None
         vcf = self._open(input_path)
         project = os.path.basename(str(input_path)).split("-")[0]
         keep_filters = self.filters.resolved_filters(self.vcftype)
@@ -253,12 +279,38 @@ class SnvParser:
                 if "CSQ" not in record.info:
                     continue
                 row = self._process_record(
-                    record, csq_keys, resources, project, keep_filters, samples
+                    record, csq_keys, resources, project, keep_filters, samples, readings
                 )
                 if row is not None:
                     yield row
         finally:
             vcf.close()
+
+    def _dictionary_readings(self, input_path: str | Path) -> _Readings:
+        """Match every record of the VCF (one sample's calls) and read the matches."""
+        assert self.dictionary is not None
+        normalise = SymbolNormaliser(self.dictionary)
+        matcher = SmallVariantMatcher(self.dictionary, self.build)
+        observations: list[SmallObservation] = []
+        vcf = self._open(input_path)
+        try:
+            csq_keys = self._csq_keys(vcf)
+            for record in _records(vcf, input_path):
+                if "CSQ" in record.info:
+                    can = _canonical_csq(record.info["CSQ"], csq_keys)
+                    observations.append(_observation(record, can, normalise))
+        finally:
+            vcf.close()
+        by_obs: dict[str, list[SmallMatch]] = {}
+        for m in matcher.match(observations):
+            by_obs.setdefault(m.obs_id, []).append(m)
+        reader = SmallReader(self.dictionary)
+        genes = frozenset(self.dictionary.table("genes")["symbol"])
+        return _Readings(
+            {obs: reader.read(ms) for obs, ms in by_obs.items()},
+            genes,
+            normalise,
+        )
 
     # -- per-record processing ---------------------------------------------
 
@@ -270,6 +322,7 @@ class SnvParser:
         project: str,
         keep_filters: frozenset[str],
         samples: _Samples,
+        readings: _Readings | None = None,
     ) -> Row | None:
         can = _canonical_csq(record.info["CSQ"], csq_keys)
         try:
@@ -291,10 +344,19 @@ class SnvParser:
         is_snp = len(ref) == 1 and bool(alts) and all(len(a) == 1 for a in alts)
 
         cgc_ann = resources.cgc.get(ensembl_id, ("", ""))[0] if resources.cgc else ""
-        hotspot = self._annotate_hotspot(record, gene, hgvsp, consequence, is_snp, resources)
-        curate = ""
-        if resources.curation is not None:
-            curate = annotate_curate_tag(resources.curation, project, gene, self.vcftype.value)
+        assessment = ""
+        matched = False
+        in_release_gene = False
+        if readings is not None:
+            reading = readings.by_obs.get(_obs_id(record), _NO_READING)
+            hotspot, assessment, curate = reading.hotspot, reading.assessment, reading.curate
+            matched = reading is not _NO_READING
+            in_release_gene = readings.normalise(gene) in readings.genes
+        else:
+            hotspot = self._annotate_hotspot(record, gene, hgvsp, consequence, is_snp, resources)
+            curate = ""
+            if resources.curation is not None:
+                curate = annotate_curate_tag(resources.curation, project, gene, self.vcftype.value)
         aa_change = tri_to_single_aa(hgvsp.split("p.")[1]) if hgvsp else ""
 
         shared = _SharedFields(
@@ -317,6 +379,7 @@ class SnvParser:
             brca_ex=brca_ex,
             cgc_ann=cgc_ann,
             curate=curate,
+            assessment=assessment,
         )
 
         if self.vcftype is VcfType.SOMATIC:
@@ -331,6 +394,7 @@ class SnvParser:
                 keep_filters,
                 can,
                 alts,
+                matched,
             )
         return self._germline_row(
             record,
@@ -345,6 +409,7 @@ class SnvParser:
             gene,
             cgc_ann,
             alts,
+            in_release_gene if readings is not None else None,
         )
 
     def _annotate_hotspot(
@@ -384,6 +449,7 @@ class SnvParser:
         keep_filters: frozenset[str],
         can: dict[str, str],
         alts: tuple[str, ...],
+        matched: bool = False,
     ) -> Row | None:
         assert samples.tumor is not None  # guaranteed by _resolve_samples for somatic
         normal = record.samples[samples.normal]
@@ -405,7 +471,7 @@ class SnvParser:
                 and tumor_alt >= self.filters.wgs_min_alt
                 and (impact in self.filters.impacts)
             )
-        if not keep:
+        if not (keep or matched):
             return None
 
         return {
@@ -433,6 +499,7 @@ class SnvParser:
         gene: str,
         cgc_ann: str,
         alts: tuple[str, ...],
+        in_release_gene: bool | None = None,
     ) -> Row | None:
         normal = record.samples[samples.normal]
 
@@ -465,7 +532,8 @@ class SnvParser:
             if is_splice and self.filters.require_pathogenic_splice and "pathogenic" not in clinsig:
                 return None
         elif wgs_ok:
-            if cgc_ann == "":
+            gene_ok = cgc_ann != "" if in_release_gene is None else in_release_gene
+            if not gene_ok:
                 return None
         else:
             return None
@@ -490,6 +558,48 @@ class SnvParser:
 # --------------------------------------------------------------------------
 # Internal helpers and value objects
 # --------------------------------------------------------------------------
+
+
+_NO_READING = SmallReading("", "", "")
+
+
+@dataclass(frozen=True)
+class _Readings:
+    """Dictionary readings of one VCF: per call, the release genes and the normaliser."""
+
+    by_obs: dict[str, SmallReading]
+    genes: frozenset[str]
+    normalise: SymbolNormaliser
+
+
+def _obs_id(record: pysam.VariantRecord) -> str:
+    alt = (record.alts or ("",))[0]
+    return f"{record.chrom}-{record.pos}-{record.ref}-{alt}"
+
+
+def _csq_text(can: dict[str, str], key: str) -> str:
+    value = can.get(key, "")
+    return "" if value == "." else value
+
+
+def _observation(
+    record: pysam.VariantRecord, can: dict[str, str], normalise: SymbolNormaliser
+) -> SmallObservation:
+    """The matcher's view of a record: its first alternate allele and picked CSQ entry."""
+    hgvsc = _csq_text(can, "HGVSc")
+    clinsig = _csq_text(can, "CLIN_SIG")
+    return SmallObservation(
+        obs_id=_obs_id(record),
+        chrom=record.chrom,
+        pos=record.pos,
+        ref=record.ref or "",
+        alt=(record.alts or ("",))[0],
+        symbol=normalise(_csq_text(can, "SYMBOL")),
+        transcript=hgvsc.split(":")[0] if ":" in hgvsc else _csq_text(can, "Feature"),
+        hgvs_p=hgvsp_short(_csq_text(can, "HGVSp")),
+        consequence=vep_consequence(_csq_text(can, "Consequence")),
+        clinvar_pathogenic="pathogenic" in clinsig and "conflicting" not in clinsig,
+    )
 
 
 @dataclass(frozen=True)
@@ -533,6 +643,7 @@ class _SharedFields:
     brca_ex: str
     cgc_ann: str
     curate: str
+    assessment: str = ""
 
     def base(self) -> dict[str, Any]:
         """Return the shared columns (CALL/TAG/NOTES intentionally blank)."""
@@ -559,6 +670,7 @@ class _SharedFields:
             "BRCAEx": self.brca_ex,
             "CGC_ANN": self.cgc_ann,
             "CURATE": self.curate,
+            "ASSESSMENT": self.assessment,
         }
 
 
@@ -788,6 +900,18 @@ def snvs(
     include_hotspot: Annotated[
         bool, typer.Option("--include-hotspot/--no-include-hotspot", help="Keep hotspot variants.")
     ] = True,
+    dictionary: Annotated[
+        Path | None,
+        typer.Option(
+            "--dictionary",
+            exists=True,
+            file_okay=False,
+            help="Dictionary release: HOTSPOT, ASSESSMENT and CURATE from its items.",
+        ),
+    ] = None,
+    build: Annotated[
+        Build, typer.Option("--build", help="Genome build of the VCF, for --dictionary.")
+    ] = Build.HG19,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Parse and report counts without writing output.")
     ] = False,
@@ -796,7 +920,7 @@ def snvs(
 ) -> None:
     """Convert a VEP-annotated SNV/indel VCF into a Curator table."""
     logger = configure_logging(verbose=verbose, quiet=quiet)
-    if wgs and cgc is None and vcftype == VcfType.GERMLINE:
+    if wgs and cgc is None and dictionary is None and vcftype == VcfType.GERMLINE:
         logger.warning("--wgs without --cgc: germline WGS keeps only CGC genes, so no rows pass.")
 
     filters = SnvFilterConfig(
@@ -816,9 +940,13 @@ def snvs(
         filters=filters,
         tumor_name=tumor_name,
         normal_name=normal_name,
+        build=build,
     )
 
     try:
+        if dictionary is not None:
+            parser.dictionary = read_release(dictionary)
+            logger.info("Dictionary release %s, build %s", parser.dictionary.version, build.value)
         if dry_run:
             count = sum(1 for _ in parser.parse(input_file))
             logger.info("Dry run: %d rows would be written to %s", count, output)

@@ -3,7 +3,8 @@
 These column lists ARE the Curator input contract: they are taken verbatim from
 the headers emitted by the legacy ``generateIGVnavInput.py`` script (somatic and
 germline variants), ``generateIGVnavInput_SV.py`` (structural variants, minus
-the TOOL column) and the table written by ``QC_overview.R``. Column order and
+the TOOL column) and the table written by ``QC_overview.R``; the small-variant
+tables add ASSESSMENT last, which the Curator reads when present. Column order and
 names are significant and must not change without a corresponding change on the
 Curator side.
 """
@@ -43,6 +44,7 @@ SOMATIC_COLUMNS: tuple[str, ...] = (
     "BRCAEx",
     "CGC_ANN",
     "CURATE",
+    "ASSESSMENT",
 )
 
 # Germline SNV/indel table (legacy germline header).
@@ -74,6 +76,7 @@ GERMLINE_COLUMNS: tuple[str, ...] = (
     "BRCAEx",
     "CGC_ANN",
     "CURATE",
+    "ASSESSMENT",
 )
 
 # Structural variant table (legacy SV summary header).

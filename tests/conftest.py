@@ -7,6 +7,8 @@ from pathlib import Path
 import pysam
 import pytest
 
+pytest_plugins = ["small_release"]
+
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
