@@ -18,6 +18,7 @@ from vcf2curator.commands.svs import (
     read_events,
 )
 from vcf2curator.curator.schema import SV_COLUMNS, VcfType
+from vcf2curator.dictionary import Build, Placer, read_release
 from vcf2curator.exceptions import InputValidationError
 from vcf2curator.utils.evidence import collect_alignments
 
@@ -150,3 +151,38 @@ def test_missing_bpnames_header_when_bam_used(fixtures_dir: Path, tmp_path: Path
 def test_unreadable_vcf(fixtures_dir: Path) -> None:
     with pytest.raises(InputValidationError):
         read_events(fixtures_dir / "garbage.txt", VcfType.SOMATIC, False)
+
+
+def test_dictionary_names_exon_or_intron_of_each_breakend(
+    fixtures_dir: Path, made_up_release: Path
+) -> None:
+    annotations = _annotations(fixtures_dir, panel=True)
+    with_placer = SvAnnotations(
+        genes=annotations.genes,
+        exons=annotations.exons,
+        cgc=annotations.cgc,
+        targets=annotations.targets,
+        curation=annotations.curation,
+        placer=Placer(read_release(made_up_release), Build.HG19),
+    )
+    events = read_events(fixtures_dir / "somatic.gridss.vcf", VcfType.SOMATIC, False)
+    filters = SvFilterConfig()
+    plain = {
+        r["SVTYPE"]: dict(r)
+        for r in build_rows(
+            events, annotations, vcftype=VcfType.SOMATIC, sdid="S", project="PROJ", filters=filters
+        )
+    }
+    placed = {
+        r["SVTYPE"]: dict(r)
+        for r in build_rows(
+            events, with_placer, vcftype=VcfType.SOMATIC, sdid="S", project="PROJ", filters=filters
+        )
+    }
+    assert placed["DEL"]["GENE_A"] == "GENEA ex1"
+    assert placed["DEL"]["GENE_B"] == "GENEA ex2"
+    # Only the gene labels change; a breakend in no release gene keeps the BED gene.
+    for column in SV_COLUMNS:
+        if column not in ("GENE_A", "GENE_B"):
+            assert placed["DEL"][column] == plain["DEL"][column]
+    assert placed["TRA"]["GENE_B"] == plain["TRA"]["GENE_B"]

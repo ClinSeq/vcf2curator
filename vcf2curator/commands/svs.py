@@ -44,6 +44,7 @@ from vcf2curator.annotations.intervals import (
 from vcf2curator.commands._shared import QuietOpt, VerboseOpt, fail
 from vcf2curator.curator.schema import SV_COLUMNS, VcfType
 from vcf2curator.curator.writer import CuratorWriter, Row
+from vcf2curator.dictionary import Build, Placer, read_partner_models, read_release
 from vcf2curator.exceptions import InputValidationError, Vcf2CuratorError
 from vcf2curator.logging_config import configure_logging, get_logger
 from vcf2curator.resources.reference import (
@@ -95,6 +96,7 @@ class SvAnnotations:
         cgc: Gene symbol -> CGC annotation.
         targets: Capture target intervals, or ``None`` for whole-genome data.
         curation: Curation table, or ``None`` when not supplied.
+        placer: Places breakends on Dictionary genes, or ``None`` without a release.
     """
 
     genes: IntervalIndex
@@ -102,6 +104,7 @@ class SvAnnotations:
     cgc: dict[str, str]
     targets: IntervalIndex | None
     curation: pd.DataFrame | None
+    placer: Placer | None = None
 
 
 @dataclass(frozen=True)
@@ -230,6 +233,14 @@ def _genes(annotations: SvAnnotations, chrom: str, start: int, end: int) -> str:
     return ",".join(names) if names else "NA"
 
 
+def _gene_label(annotations: SvAnnotations, chrom: str, pos: int, fallback: str) -> str:
+    """Exon or intron of each gene holding the breakend, or ``fallback`` when none."""
+    if annotations.placer is None:
+        return fallback
+    placements = annotations.placer.place(chrom, pos)
+    return "/".join(p.label for p in placements) if placements else fallback
+
+
 def _cgc_annotations(cgc: dict[str, str], *gene_fields: str) -> list[str]:
     genes = {g for field in gene_fields for g in field.split(",")}
     return sorted({cgc[g] for g in genes if cgc.get(g)})
@@ -323,8 +334,8 @@ def build_row(
         "TOOL": "gridss",
         "SDID": sdid,
         "SAMPLE": vcftype.value,
-        "GENE_A": gene_a,
-        "GENE_B": gene_b,
+        "GENE_A": _gene_label(annotations, bnd.chrom, bnd.pos, gene_a),
+        "GENE_B": _gene_label(annotations, bnd.partner_chrom, bnd.partner_pos, gene_b),
         "GENE_A-GENE_B-sorted": genes_sorted,
         "CGC_ANN": ",".join(cgc),
         "CURATOR": _curator_flag(event, coords, bool(cgc), annotations, vcftype, filters),
@@ -476,6 +487,27 @@ def svs(
     target_padding: Annotated[
         int, typer.Option("--target-padding", help="Bases around targets counted as on target.")
     ] = 150,
+    dictionary: Annotated[
+        Path | None,
+        typer.Option(
+            "--dictionary",
+            exists=True,
+            file_okay=False,
+            help="Dictionary release: GENE_A/GENE_B name the exon or intron of each gene.",
+        ),
+    ] = None,
+    partner_models: Annotated[
+        Path | None,
+        typer.Option(
+            "--partner-models",
+            exists=True,
+            file_okay=False,
+            help="Partner gene tables: place breakends outside release genes too.",
+        ),
+    ] = None,
+    build: Annotated[
+        Build, typer.Option("--build", help="Genome build of the VCF, for --dictionary.")
+    ] = Build.HG19,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Parse and report counts without writing output.")
     ] = False,
@@ -495,12 +527,21 @@ def svs(
 
     try:
         _check_options(targets, wgs, bam, evidence_bam)
+        if partner_models is not None and dictionary is None:
+            raise InputValidationError("--partner-models requires --dictionary.")
+        placer = None
+        if dictionary is not None:
+            release = read_release(dictionary)
+            partners = read_partner_models(partner_models) if partner_models else None
+            placer = Placer(release, build, partners)
+            logger.info("Dictionary release %s, build %s", release.version, build.value)
         annotations = SvAnnotations(
             genes=load_bed(genes, require_name=True),
             exons=load_bed(exons),
             cgc=load_cgc_by_symbol(cgc) if cgc else {},
             targets=load_bed(targets) if targets else None,
             curation=load_curation(curation),
+            placer=placer,
         )
         events = read_events(input_file, vcftype, need_read_names=bam is not None)
         alignments: AlignmentsByName = {}

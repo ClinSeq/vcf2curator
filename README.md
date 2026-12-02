@@ -209,6 +209,13 @@ touching a contig outside 1–22/X/Y (with or without `chr`) are skipped.
   using the same rules as StructuralVariantAnnotation's `simpleEventType`, so no
   R step is needed.
 - **TOOL** is `gridss`.
+- **Dictionary** (optional): `--dictionary` (a Dictionary release directory) names
+  the exon or intron of each gene holding a breakend in GENE_A/GENE_B, e.g.
+  `GENEA int3`; several genes are joined by `/`. `--partner-models` (needs
+  `--dictionary`) also places breakends in protein-coding genes outside the
+  release. `--build` (`hg19` default, `hg38`) selects the build. A breakend in no
+  such gene keeps the `--genes` name. Both directories are checked against their
+  manifests.
 - **Annotations:** `--genes` (BED with gene symbol in column 4) gives
   GENE_A/GENE_B, `--cgc` gives CGC_ANN, `--curation-ann` gives CURATE (matched
   on `--project` and `--vcftype`). `--exons` is a BED file. `--genes` and `--exons`
