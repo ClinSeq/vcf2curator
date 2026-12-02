@@ -173,17 +173,21 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-@pytest.fixture
-def made_up_release(tmp_path: Path) -> Path:
-    """A Dictionary release of invented genes, with its manifest."""
-    d = tmp_path / "release"
+def write_release(d: Path, tables: dict[str, str]) -> Path:
+    """Write release tables and their manifest into ``d``."""
     d.mkdir()
     lines = ["file\tsha256\trows\tthin_version"]
-    for name, text in MADE_UP_RELEASE.items():
+    for name, text in tables.items():
         (d / name).write_text(text)
         lines.append(f"{name}\t{_sha256(d / name)}\t{text.count(chr(10)) - 1}\t9999-01-01a")
     (d / "thin_manifest.tsv").write_text("\n".join(lines) + "\n")
     return d
+
+
+@pytest.fixture
+def made_up_release(tmp_path: Path) -> Path:
+    """A Dictionary release of invented genes, with its manifest."""
+    return write_release(tmp_path / "release", MADE_UP_RELEASE)
 
 
 @pytest.fixture
@@ -200,3 +204,59 @@ def made_up_partners(tmp_path: Path) -> Path:
         lines.append(f"file\t{name}\t0\t{(d / name).stat().st_size}\t{_sha256(d / name)}")
     (d / "MANIFEST.tsv").write_text("\n".join(lines) + "\n")
     return d
+
+
+# -- made-up release for copy-number matching ----------------------------------
+#
+# GENEA (four exons, transcript TXA / NM_A) and GENEB (four exons, TXB / NM_B) on
+# chromosome 1; an intragenic deletion of GENEB exons 2-3; one arm, one band, one
+# enhancer and one allelic-imbalance region.
+
+_CN_EXONS = (
+    "build\tsymbol\ttranscript_id\trefseq_equivalent\ttranscript_role\tchr\tstrand\texon_number"
+    "\tstart\tend\n"
+    "hg19\tGENEA\tTXA\tNM_A\tgrch37_model\t1\t+\t1\t1000\t1100\n"
+    "hg19\tGENEA\tTXA\tNM_A\tgrch37_model\t1\t+\t2\t2000\t2100\n"
+    "hg19\tGENEA\tTXA\tNM_A\tgrch37_model\t1\t+\t3\t3000\t3100\n"
+    "hg19\tGENEA\tTXA\tNM_A\tgrch37_model\t1\t+\t4\t4000\t4100\n"
+    "hg19\tGENEB\tTXB\tNM_B\tgrch37_model\t1\t-\t4\t5100\t5150\n"
+    "hg19\tGENEB\tTXB\tNM_B\tgrch37_model\t1\t-\t3\t5300\t5350\n"
+    "hg19\tGENEB\tTXB\tNM_B\tgrch37_model\t1\t-\t2\t5500\t5550\n"
+    "hg19\tGENEB\tTXB\tNM_B\tgrch37_model\t1\t-\t1\t5700\t5750\n"
+)
+_CN_INTERVALS = (
+    "build\titem_id\tsymbol\tsv_class\tregion\ttranscript_id\trefseq_equivalent\tchr"
+    "\tevent_exons\tevent_start\tevent_end\tbreakend_a_start\tbreakend_a_end\tbreakend_b_start"
+    "\tbreakend_b_end\tbreakend_rule\n"
+    "hg19\tGENEB.sv.001\tGENEB\tintragenic_deletion\texons 2-3\tTXB\tNM_B\t1\t2-3\t5300\t5550"
+    "\t5151\t5299\t5551\t5699\ttwo_breakends_in_intervals\n"
+)
+_CN_REGIONS = (
+    "item_id\tname\ttype\tcytobands\thg19_chr\thg19_start\thg19_end\thg38_chr\thg38_start"
+    "\thg38_end\tevent\n"
+    "R.arm\t1p loss\tarm\t1p*\t1\t1\t100000\t1\t1\t100000\tloss\n"
+    "R.band\t1p99 loss\tband\t1p99\t1\t6000\t7000\t1\t6000\t7000\tloss\n"
+    "R.enh\tGENEA upstream enhancer\tenhancer\t1p99\t1\t500\t900\t1\t500\t900\tamplification\n"
+    "R.loh\t1p99 allelic imbalance\tcustom\t1p99\t1\t1\t100000\t1\t1\t100000\tloh\n"
+)
+MADE_UP_CN_RELEASE = {
+    **MADE_UP_RELEASE,
+    "dictionary_exons_hg19.tsv": _CN_EXONS,
+    "dictionary_sv_intervals_hg19.tsv": _CN_INTERVALS,
+    "dictionary_lof_items.tsv": (
+        "item_id\tsymbol\ttranscript\tlof_consequences\n"
+        "GENEA.lof.001\tGENEA\tNM_A\tintragenic_breakpoint;deletion;homozygous_deletion\n"
+    ),
+    "dictionary_cnv.tsv": (
+        "item_id\tsymbol\tevent\n"
+        "GENEA.amp.001\tGENEA\tamplification\n"
+        "GENEA.hd.001\tGENEA\thomozygous_deletion\n"
+    ),
+    "dictionary_regions.tsv": _CN_REGIONS,
+}
+
+
+@pytest.fixture
+def made_up_cn_release(tmp_path: Path) -> Path:
+    """A Dictionary release of invented genes and regions for copy-number matching."""
+    return write_release(tmp_path / "cn_release", MADE_UP_CN_RELEASE)
