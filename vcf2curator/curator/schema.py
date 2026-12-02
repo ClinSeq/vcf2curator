@@ -76,7 +76,7 @@ GERMLINE_COLUMNS: tuple[str, ...] = (
     "CURATE",
 )
 
-# Structural variant table (legacy SV summary header without the TOOL column).
+# Structural variant table (legacy SV summary header).
 SV_COLUMNS: tuple[str, ...] = (
     "CHROM_A",
     "START_A",
@@ -89,6 +89,7 @@ SV_COLUMNS: tuple[str, ...] = (
     "SV_LENGTH",
     "SUPPORT_READS",
     "VAF",
+    "TOOL",
     "SDID",
     "SAMPLE",
     "GENE_A",

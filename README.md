@@ -150,6 +150,7 @@ default to the bundled reference set; pass a path to override. `--cgc` is option
 See [Bundled reference files](#bundled-reference-files).
 
 - No `OncoKB` or `NUM_TOOLS` columns.
+- `RSID` keeps only dbSNP `rs` identifiers.
 - Unused FORMAT/INFO header definitions are relaxed in memory to
   `Number=.,Type=String`; the file is not modified.
 - Never relaxed: FORMAT `GT`, `DP`, `AD`, `AF`, `VAF`, `DP4`; INFO `CSQ`.
@@ -207,6 +208,7 @@ touching a contig outside 1–22/X/Y (with or without `chr`) are skipped.
 - **SV type** (DEL/DUP/INS/INV/TRA) is derived from each record's breakend ALT,
   using the same rules as StructuralVariantAnnotation's `simpleEventType`, so no
   R step is needed.
+- **TOOL** is `gridss`.
 - **Annotations:** `--genes` (BED with gene symbol in column 4) gives
   GENE_A/GENE_B, `--cgc` gives CGC_ANN, `--curation-ann` gives CURATE (matched
   on `--project` and `--vcftype`). `--exons` is a BED file. `--genes` and `--exons`

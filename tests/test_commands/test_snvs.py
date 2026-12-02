@@ -8,7 +8,7 @@ import pysam
 import pytest
 
 from vcf2curator.annotations.aminoacid import tri_to_single_aa
-from vcf2curator.commands.snvs import SnvParser
+from vcf2curator.commands.snvs import SnvParser, rs_ids
 from vcf2curator.curator.schema import GERMLINE_COLUMNS, SOMATIC_COLUMNS, VcfType
 from vcf2curator.exceptions import InputValidationError
 
@@ -198,3 +198,17 @@ def test_mistyped_used_field_raises_clean_error(fixtures_dir: Path, tmp_path: Pa
     )
     with pytest.raises(InputValidationError, match="Could not parse VCF"):
         list(_somatic_parser(fixtures_dir).parse(vcf))
+
+
+@pytest.mark.parametrize(
+    ("value", "sep", "expected"),
+    [
+        ("rs113488022&COSV56056643&COSM476", "&", "rs113488022"),
+        ("COSV56056643", "&", ""),
+        ("rs1;rs2;COSM476", ";", "rs1;rs2"),
+        ("", "&", ""),
+        (None, ";", ""),
+    ],
+)
+def test_rs_ids_keeps_only_dbsnp_identifiers(value: str | None, sep: str, expected: str) -> None:
+    assert rs_ids(value, sep) == expected
