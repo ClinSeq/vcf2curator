@@ -98,6 +98,7 @@ SV_COLUMNS: tuple[str, ...] = (
     "CGC_ANN",
     "CURATOR",
     "CURATE",
+    "ASSESSMENT",
 )
 
 # QC overview tables (legacy QC_overview.R table output, panel and WGS).

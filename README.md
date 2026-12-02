@@ -215,7 +215,23 @@ touching a contig outside 1–22/X/Y (with or without `chr`) are skipped.
   `--dictionary`) also places breakends in protein-coding genes outside the
   release. `--build` (`hg19` default, `hg38`) selects the build. A breakend in no
   such gene keeps the `--genes` name. Both directories are checked against their
-  manifests.
+  manifests. With `--dictionary`, each event is also matched to the release's
+  fusion, structural-variant and loss-of-function items:
+  - CURATE lists the readings, e.g.
+    `GENEC::GENEA fusion [in_frame; verified],GENEB activation` (fusions 5'::3',
+    with the frame and whether the breakend orientations confirm the direction);
+    the curation table is not used.
+  - Provisional thresholds (`vcf2curator/dictionary/provisional.py`) withhold
+    matches that are mostly caller noise: no INACTIVATION from a translocation or
+    from an inversion shorter than 1 kb, and no flank-window match with any partner
+    below 10 supporting reads.
+  - ASSESSMENT (the last column, empty without `--dictionary`) is prefilled with
+    FUSION, ACTIVATION or INACTIVATION, in that order of precedence, on events
+    with CURATOR=YES and at least 10 supporting reads. Germline events never read
+    as a fusion.
+  - CGC_ANN is empty; CURATOR is YES when a breakend lies in a release gene and,
+    with `--targets`, a breakend lies within `--target-padding` bp of a target (then
+    the germline and exon steps as below).
 - **Annotations:** `--genes` (BED with gene symbol in column 4) gives
   GENE_A/GENE_B, `--cgc` gives CGC_ANN, `--curation-ann` gives CURATE (matched
   on `--project` and `--vcftype`). `--exons` is a BED file. `--genes` and `--exons`

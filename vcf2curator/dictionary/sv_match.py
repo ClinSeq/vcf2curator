@@ -97,6 +97,7 @@ class SvMatch:
             of a flank-window match.
         breakend_in_exon: ``driver``, ``partner`` or ``both`` for a fusion matched through
             a breakend inside an exon; else empty.
+        driver_position: ``3prime`` or ``5prime`` for a fusion; else empty.
     """
 
     obs_id: str
@@ -108,6 +109,7 @@ class SvMatch:
     frame: str = ""
     partner_observed: str = ""
     breakend_in_exon: str = ""
+    driver_position: str = ""
 
 
 @dataclass(frozen=True)
@@ -220,6 +222,10 @@ class SvMatcher:
             and _num(w["window_start"]) is not None
             and _num(w["window_end"]) is not None
         ]
+        self.generic_windows = frozenset(
+            w["item_id"] for w in self._windows if self._sv_partner[w["item_id"]] in ("*", "")
+        )
+        """Item ids of flank-window items whose partner is any locus."""
         self._lof: dict[str, list[dict[str, str]]] = {}
         for item in _records(release.table("lof_items")):
             self._lof.setdefault(item["symbol"], []).append(item)
@@ -401,6 +407,7 @@ class SvMatcher:
                 frame=frame,
                 partner_observed=partner.symbol,
                 breakend_in_exon=in_exon,
+                driver_position=f["driver_position"],
             )
             best = (rank, partner.order, m)
         return best[2] if best is not None else None
