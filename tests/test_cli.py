@@ -71,9 +71,9 @@ def test_snvs_uses_bundled_references_by_default(fixtures_dir: Path, tmp_path: P
     assert result.exit_code == 0, result.stdout
     header, row = (line.split("\t") for line in out.read_text(encoding="utf-8").splitlines())
     cells = dict(zip(header, row, strict=True))
-    # BRAF V600E: CGC "ONCO" and a hotspot in the bundled tables.
-    assert cells["CGC_ANN"] == "ONCO"
+    # BRAF V600E: a hotspot in the bundled tables. CGC is not bundled.
     assert cells["HOTSPOT"] == "Hotspot"
+    assert cells["CGC_ANN"] == ""
 
 
 def test_snvs_dry_run_writes_nothing(fixtures_dir: Path, tmp_path: Path) -> None:
@@ -166,7 +166,7 @@ def test_svs_end_to_end_with_evidence_bam(fixtures_dir: Path, sv_bam: Path, tmp_
 def test_svs_uses_bundled_references_by_default(fixtures_dir: Path, tmp_path: Path) -> None:
     out = tmp_path / "out.sv.tsv"
     args = [a for a in _svs_args(fixtures_dir, out, "--wgs")]
-    for option in ("--cgc", "--genes", "--exons"):
+    for option in ("--genes", "--exons"):
         i = args.index(option)
         del args[i : i + 2]
     result = runner.invoke(app, args)

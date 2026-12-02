@@ -17,10 +17,11 @@ Behavioural notes vs. the original script (intentional, flagged for review):
   ``--tumor-name``/``--normal-name`` values that must match VCF header samples.
   Germline VCFs use the given names when supplied, otherwise the legacy column
   order (first sample = normal, optional second sample = tumor).
-* The CLI defaults ``--cgc``, ``--hotspot-snv``, ``--hotspot-indel`` and
+* The CLI defaults ``--hotspot-snv``, ``--hotspot-indel`` and
   ``--curation-ann`` to the bundled reference set
-  (``vcf2curator.resources.reference``). The
-  ``SnvParser`` API still skips (leaves blank) any resource it is not given.
+  (``vcf2curator.resources.reference``). ``--cgc`` is optional and has no
+  default. The ``SnvParser`` API skips (leaves blank) any resource it is not
+  given.
 * The IGVnav symlink side-effect and the unused ``--vardict`` input are dropped.
 * The ``NUM_TOOLS`` column is dropped.
 * Header definitions of FORMAT/INFO fields this command never reads are relaxed
@@ -54,7 +55,6 @@ from vcf2curator.curator.writer import CuratorWriter, Row
 from vcf2curator.exceptions import InputValidationError, Vcf2CuratorError
 from vcf2curator.logging_config import configure_logging, get_logger
 from vcf2curator.resources.reference import (
-    DEFAULT_CGC,
     DEFAULT_CURATION,
     DEFAULT_HOTSPOT_INDEL,
     DEFAULT_HOTSPOT_SNV,
@@ -697,15 +697,14 @@ def snvs(
     output: Annotated[Path, typer.Option("--output", "-o", help="Destination Curator TSV.")],
     vcftype: Annotated[VcfType, typer.Option("--vcftype", help="Call set type.")],
     cgc: Annotated[
-        Path,
+        Path | None,
         typer.Option(
             "--cgc",
             exists=True,
             dir_okay=False,
-            help="Cancer Gene Census TSV.",
-            show_default=default_label("cgc"),
+            help="Cancer Gene Census TSV (not bundled; CGC_ANN is blank without it).",
         ),
-    ] = DEFAULT_CGC,
+    ] = None,
     hotspot_snv: Annotated[
         Path,
         typer.Option(
@@ -782,6 +781,8 @@ def snvs(
 ) -> None:
     """Convert a VEP-annotated SNV/indel VCF into a Curator table."""
     logger = configure_logging(verbose=verbose, quiet=quiet)
+    if wgs and cgc is None and vcftype == VcfType.GERMLINE:
+        logger.warning("--wgs without --cgc: germline WGS keeps only CGC genes, so no rows pass.")
 
     filters = SnvFilterConfig(
         impacts=frozenset(impact) if impact else SnvFilterConfig().impacts,

@@ -10,10 +10,9 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Literal
 
-ReferenceName = Literal["cgc", "curation", "hotspot_snv", "hotspot_indel", "genes", "exons"]
+ReferenceName = Literal["curation", "hotspot_snv", "hotspot_indel", "genes", "exons"]
 
 _FILES: dict[ReferenceName, str] = {
-    "cgc": "variant_annotation_for_curator_v1_2023-02-17.txt",
     "curation": "curation_table_v4_20260227.csv",
     "hotspot_snv": "cancer_hotspot_v2_snv.csv",
     "hotspot_indel": "cancer_hotspot_v2_indel.csv",
@@ -33,7 +32,6 @@ def default_label(name: ReferenceName) -> str:
     return f"bundled: {_FILES[name]}"
 
 
-DEFAULT_CGC = reference_path("cgc")
 DEFAULT_CURATION = reference_path("curation")
 DEFAULT_HOTSPOT_SNV = reference_path("hotspot_snv")
 DEFAULT_HOTSPOT_INDEL = reference_path("hotspot_indel")

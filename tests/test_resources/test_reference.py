@@ -6,12 +6,10 @@ from typing import get_args
 
 import pytest
 
-from vcf2curator.annotations.cgc import load_cgc, load_cgc_by_symbol
 from vcf2curator.annotations.curation import load_curation
 from vcf2curator.annotations.hotspot import load_hotspot
 from vcf2curator.annotations.intervals import load_bed, overlapping_names
 from vcf2curator.resources.reference import (
-    DEFAULT_CGC,
     DEFAULT_CURATION,
     DEFAULT_EXONS,
     DEFAULT_GENES,
@@ -31,10 +29,10 @@ def test_bundled_files_exist(name: ReferenceName) -> None:
     assert path.name in default_label(name)
 
 
-def test_cgc_loads() -> None:
-    by_id = load_cgc(DEFAULT_CGC)
-    assert by_id["ENSG00000157764"] == ("ONCO", "BRAF")
-    assert load_cgc_by_symbol(DEFAULT_CGC)["BRCA1"] == "TSG"
+def test_cgc_not_bundled() -> None:
+    assert "cgc" not in get_args(ReferenceName)
+    reference_dir = reference_path("curation").parent
+    assert not list(reference_dir.glob("variant_annotation_for_curator*"))
 
 
 def test_hotspots_load() -> None:

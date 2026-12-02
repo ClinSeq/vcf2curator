@@ -47,7 +47,6 @@ from vcf2curator.curator.writer import CuratorWriter, Row
 from vcf2curator.exceptions import InputValidationError, Vcf2CuratorError
 from vcf2curator.logging_config import configure_logging, get_logger
 from vcf2curator.resources.reference import (
-    DEFAULT_CGC,
     DEFAULT_CURATION,
     DEFAULT_EXONS,
     DEFAULT_GENES,
@@ -421,15 +420,14 @@ def svs(
         ),
     ] = DEFAULT_EXONS,
     cgc: Annotated[
-        Path,
+        Path | None,
         typer.Option(
             "--cgc",
             exists=True,
             dir_okay=False,
-            help="Cancer Gene Census TSV.",
-            show_default=default_label("cgc"),
+            help="Cancer Gene Census TSV (not bundled; CGC_ANN is blank without it).",
         ),
-    ] = DEFAULT_CGC,
+    ] = None,
     targets: Annotated[
         Path | None,
         typer.Option(
@@ -485,6 +483,8 @@ def svs(
 ) -> None:
     """Convert a GRIDSS structural variant VCF into a Curator table."""
     logger = configure_logging(verbose=verbose, quiet=quiet)
+    if wgs and cgc is None:
+        logger.warning("--wgs without --cgc: CURATOR needs a CGC gene, so every event is NO.")
     filters = SvFilterConfig(
         germline_min_support=germline_min_support,
         target_padding=target_padding,
@@ -497,7 +497,7 @@ def svs(
         annotations = SvAnnotations(
             genes=load_bed(genes, require_name=True),
             exons=load_bed(exons),
-            cgc=load_cgc_by_symbol(cgc),
+            cgc=load_cgc_by_symbol(cgc) if cgc else {},
             targets=load_bed(targets) if targets else None,
             curation=load_curation(curation),
         )

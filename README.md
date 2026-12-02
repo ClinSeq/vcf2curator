@@ -75,7 +75,7 @@ vcf2curator snvs \
     --output sample.curator.tsv \
     --vcftype somatic \
     --tumor-name P-0001-T-01 --normal-name P-0001-N-01
-# --cgc/--hotspot-snv/--hotspot-indel/--curation-ann default to the bundled files
+# --hotspot-snv/--hotspot-indel/--curation-ann default to the bundled files
 
 # Germline call set, whole-genome filters
 vcf2curator snvs -i sample.germline.vep.vcf -o out.tsv \
@@ -145,8 +145,8 @@ error `5`, IGV run failure `6`).
 ### `snvs` — SNV/indel VCF → Curator table
 
 Reads a VEP-annotated somatic or germline VCF and emits the Curator table.
-Annotation resources (`--cgc`, `--hotspot-snv`, `--hotspot-indel`,
-`--curation-ann`) default to the bundled reference set; pass a path to override.
+Annotation resources (`--hotspot-snv`, `--hotspot-indel`, `--curation-ann`)
+default to the bundled reference set; pass a path to override. `--cgc` is optional.
 See [Bundled reference files](#bundled-reference-files).
 
 - No `OncoKB` or `NUM_TOOLS` columns.
@@ -178,7 +178,6 @@ Defaults for the annotation options. Each file is versioned by its file name.
 
 | Option | Commands | Bundled file |
 |---|---|---|
-| `--cgc` | `snvs`, `svs` | `variant_annotation_for_curator_v1_2023-02-17.txt` |
 | `--hotspot-snv` | `snvs` | `cancer_hotspot_v2_snv.csv` |
 | `--hotspot-indel` | `snvs` | `cancer_hotspot_v2_indel.csv` |
 | `--curation-ann` | `snvs`, `svs` | `curation_table_v4_20260227.csv` |
