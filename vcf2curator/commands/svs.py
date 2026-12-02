@@ -24,7 +24,7 @@ Behavioural notes vs. the legacy scripts (intentional, flagged for review):
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -117,6 +117,9 @@ class SvEvent:
         support: Supporting read count (INFO/VF).
         vaf: Variant allele frequency as written to the table.
         read_names: Supporting read names (INFO/BPNAMES), empty if absent.
+        cipos: Confidence interval around this breakend (INFO/CIPOS), or ``None``.
+        partner_cipos: Confidence interval around the partner breakend, from its
+            mate record, or ``None``.
     """
 
     bnd: Breakend
@@ -124,6 +127,8 @@ class SvEvent:
     support: int
     vaf: str
     read_names: tuple[str, ...]
+    cipos: tuple[int, int] | None = None
+    partner_cipos: tuple[int, int] | None = None
 
 
 # -- reading ----------------------------------------------------------------
@@ -186,10 +191,16 @@ def read_events(vcf_path: str | Path, vcftype: VcfType, need_read_names: bool) -
         raise InputValidationError(f"Could not open VCF {vcf_path}: {exc}") from exc
 
     events: list[SvEvent] = []
+    mates: list[str | None] = []
+    cipos_by_id: dict[str, tuple[int, int]] = {}
     seen_events: set[str] = set()
     with vcf:
         _check_header(vcf, vcftype, need_read_names)
+        has_cipos = "CIPOS" in vcf.header.info
         for record in vcf:
+            cipos = _cipos(record) if has_cipos else None
+            if cipos is not None and record.id is not None:
+                cipos_by_id[record.id] = cipos
             if not _is_pass(record) or not record.alts or record.ref is None:
                 continue
             bnd = parse_breakend(record.chrom, record.pos, record.ref, record.alts[0])
@@ -219,10 +230,32 @@ def read_events(vcf_path: str | Path, vcftype: VcfType, need_read_names: bool) -
                     support=int(record.info["VF"]),
                     vaf=_vaf(record, vcftype),
                     read_names=tuple(read_names),
+                    cipos=cipos,
                 )
             )
+            mates.append(_mate_id(record))
+    events = [
+        replace(e, partner_cipos=cipos_by_id.get(m)) if m is not None else e
+        for e, m in zip(events, mates, strict=True)
+    ]
     logger.info("Read %d SV events from %s", len(events), vcf_path)
     return events
+
+
+def _cipos(record: pysam.VariantRecord) -> tuple[int, int] | None:
+    value = record.info.get("CIPOS")
+    if value is None or len(value) != 2:
+        return None
+    return (int(value[0]), int(value[1]))
+
+
+def _mate_id(record: pysam.VariantRecord) -> str | None:
+    value = record.info.get("MATEID")
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    return str(value[0]) if len(value) else None
 
 
 # -- annotation -------------------------------------------------------------

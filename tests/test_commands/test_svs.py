@@ -186,3 +186,22 @@ def test_dictionary_names_exon_or_intron_of_each_breakend(
         if column not in ("GENE_A", "GENE_B"):
             assert placed["DEL"][column] == plain["DEL"][column]
     assert placed["TRA"]["GENE_B"] == plain["TRA"]["GENE_B"]
+
+
+def test_read_events_takes_cipos_of_both_breakends(tmp_path: Path) -> None:
+    vcf = tmp_path / "cipos.vcf"
+    vcf.write_text(
+        "##fileformat=VCFv4.2\n"
+        '##INFO=<ID=EVENT,Number=1,Type=String,Description="Event ID">\n'
+        '##INFO=<ID=MATEID,Number=.,Type=String,Description="Mate breakend ID">\n'
+        '##INFO=<ID=VF,Number=1,Type=Integer,Description="Supporting fragments">\n'
+        '##INFO=<ID=TAF,Number=.,Type=Float,Description="Tumour allele fraction">\n'
+        '##INFO=<ID=BPNAMES,Number=.,Type=String,Description="Supporting read names">\n'
+        '##INFO=<ID=CIPOS,Number=2,Type=Integer,Description="Confidence interval">\n'
+        "##contig=<ID=1,length=20000>\n"
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "1\t1000\tdel_o\tA\tA[1:2000[\t500\tPASS\tEVENT=del;MATEID=del_h;VF=30;TAF=0.25;CIPOS=-3,5\n"
+        "1\t2000\tdel_h\tC\t]1:1000]C\t500\tPASS\tEVENT=del;MATEID=del_o;VF=30;TAF=0.25;CIPOS=-8,0\n"
+    )
+    (event,) = read_events(vcf, VcfType.SOMATIC, need_read_names=False)
+    assert (event.cipos, event.partner_cipos) == ((-3, 5), (-8, 0))

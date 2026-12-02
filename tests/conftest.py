@@ -77,13 +77,16 @@ _LOCI = (
     "GENEA\tHGNC:1\t1\t1000\t5000\t+\n"
     "GENEB\tHGNC:2\t1\t4500\t6000\t-\n"
 )
-_EXON_HEAD = "transcript_role\tsymbol\tchr\tstart\tend\texon_number\tmodel_exon_number\n"
+_EXON_HEAD = (
+    "transcript_role\tsymbol\tchr\tstrand\tstart\tend\texon_number\tmodel_exon_number"
+    "\tcds_start_pos\tcds_end_pos\tcoding\n"
+)
 _EXONS_HG19 = (
-    _EXON_HEAD + "grch37_model\tGENEA\t1\t1000\t1100\t1\t1\n"
-    "grch37_model\tGENEA\t1\t2000\t2100\t2\t2\n"
-    "other\tGENEA\t1\t3000\t3100\t3\t3\n"
-    "grch37_model\tGENEA\t1\t4000\t4100\t\t4\n"
-    "grch37_model\tGENEB\t1\t5500\t5600\t1\t1\n"
+    _EXON_HEAD + "grch37_model\tGENEA\t1\t+\t1000\t1100\t1\t1\t1\t101\tyes\n"
+    "grch37_model\tGENEA\t1\t+\t2000\t2100\t2\t2\t102\t202\tyes\n"
+    "other\tGENEA\t1\t+\t3000\t3100\t3\t3\t\t\tno\n"
+    "grch37_model\tGENEA\t1\t+\t4000\t4100\t\t4\t203\t303\tyes\n"
+    "grch37_model\tGENEB\t1\t-\t5500\t5600\t1\t1\t1\t101\tyes\n"
 )
 _INTRON_HEAD = (
     "transcript_role\tsymbol\tchr\tstart\tend\tintron_number\tmodel_intron_number\tphase\n"
@@ -93,11 +96,37 @@ _INTRONS_HG19 = (
     "grch37_model\tGENEA\t1\t2101\t3999\t2\t2\t2\n"
 )
 _EXONS_HG38 = (
-    "transcript_role\tsymbol\tchr\tstart\tend\texon_number\nmane_select\tGENEA\t1\t1000\t1100\t1\n"
+    "transcript_role\tsymbol\tchr\tstrand\tstart\tend\texon_number\tcds_start_pos\tcds_end_pos\tcoding\n"
+    "mane_select\tGENEA\t1\t+\t1000\t1100\t1\t1\t101\tyes\n"
 )
 _INTRONS_HG38 = (
     "transcript_role\tsymbol\tchr\tstart\tend\tintron_number\tphase\n"
     "mane_select\tGENEA\t1\t1101\t1999\t1\t1\n"
+)
+_FUSIONS = (
+    "item_id\tdriver_symbol\tdriver_position\tpartner_symbol\tdriver_introns\tpartner_introns"
+    "\tframe_requirement\n"
+    "GENEA-ANY.001\tGENEA\t3prime\t*\t1-2\t\tin_frame\n"
+)
+_SVS = (
+    "item_id\tsymbol\tsv_class\tregion\tpartner_locus\n"
+    "GENEB.del.001\tGENEB\tintragenic_deletion\tex1\t\n"
+    "GENEB.flank.001\tGENEB\tenhancer_hijack\t\t*\n"
+)
+_INTERVAL_HEAD = (
+    "item_id\tsymbol\tsv_class\tregion\trefseq_equivalent\tchr\tbreakend_a_start\tbreakend_a_end"
+    "\tbreakend_b_start\tbreakend_b_end\tbreakend_rule\n"
+)
+_INTERVALS_HG19 = (
+    _INTERVAL_HEAD
+    + "GENEB.del.001\tGENEB\tintragenic_deletion\tex1\tNM_B\t1\t4600\t5400\t5700\t5900"
+    "\ttwo_breakends_in_intervals\n"
+)
+_WINDOW_HEAD = "item_id\tsymbol\tsv_class\tchr\twindow_start\twindow_end\n"
+_WINDOWS_HG19 = _WINDOW_HEAD + "GENEB.flank.001\tGENEB\tenhancer_hijack\t1\t6100\t7000\n"
+_LOF = (
+    "item_id\tsymbol\tlof_consequences\n"
+    "GENEA.lof.001\tGENEA\tintragenic_breakpoint;intragenic_inversion\n"
 )
 MADE_UP_RELEASE = {
     "dictionary_genes.tsv": "symbol\thgnc_id\nGENEA\tHGNC:1\nGENEB\tHGNC:2\n",
@@ -107,6 +136,13 @@ MADE_UP_RELEASE = {
     "dictionary_introns_hg19.tsv": _INTRONS_HG19,
     "dictionary_exons_hg38.tsv": _EXONS_HG38,
     "dictionary_introns_hg38.tsv": _INTRONS_HG38,
+    "dictionary_fusions.tsv": _FUSIONS,
+    "dictionary_structural_variants.tsv": _SVS,
+    "dictionary_sv_intervals_hg19.tsv": _INTERVALS_HG19,
+    "dictionary_sv_intervals_hg38.tsv": _INTERVAL_HEAD,
+    "dictionary_sv_windows_hg19.tsv": _WINDOWS_HG19,
+    "dictionary_sv_windows_hg38.tsv": _WINDOW_HEAD,
+    "dictionary_lof_items.tsv": _LOF,
 }
 _PARTNER_GENES = (
     "symbol\thgnc_id\tchr\tstart\tend\tstrand\ttranscript\n"
