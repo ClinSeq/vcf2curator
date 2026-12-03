@@ -11,6 +11,7 @@ from vcf2curator.dictionary.small_match import (
     SmallObservation,
     SmallVariantMatcher,
     SymbolNormaliser,
+    codon_range_clause,
     hgvsp_short,
     strip_version,
     vep_consequence,
@@ -84,6 +85,65 @@ def test_codon_range_takes_in_frame_indels_inside_it(
 ) -> None:
     got = items(matcher, obs(hgvs_p=hgvs_p, consequence="inframe_indel"))
     assert (("GENEA.003", "2c in-frame indel inside codon range") in got) is hit
+
+
+@pytest.mark.parametrize(
+    ("hgvs_p", "consequence", "item", "clause"),
+    [
+        ("H205L", "missense", "GENEA.008", "2c missense inside codon range (filter missense)"),
+        ("H205Pfs*32", "frameshift", "GENEA.008", None),
+        ("H211L", "missense", "GENEA.008", None),
+        (
+            "W305Cfs*12",
+            "frameshift",
+            "GENEA.009",
+            "2c frameshift inside codon range (filter truncating)",
+        ),
+        (
+            "R306*",
+            "stop_gained",
+            "GENEA.009",
+            "2c stop_gained inside codon range (filter truncating)",
+        ),
+        ("W305C", "missense", "GENEA.009", None),
+        (
+            "I405T",
+            "missense",
+            "GENEA.010",
+            "2c missense inside codon range (filter any_protein_altering)",
+        ),
+        ("I405=", "synonymous", "GENEA.010", None),
+        ("Y502_T504del", "inframe_indel", "GENEA.011", "2c in-frame deletion inside codon range"),
+        (
+            "Y502_T504delinsW",
+            "inframe_indel",
+            "GENEA.011",
+            "2c in-frame deletion inside codon range",
+        ),
+        ("Y502dup", "inframe_indel", "GENEA.011", None),
+        ("Y702dup", "inframe_indel", "GENEA.012", "2c in-frame insertion inside codon range"),
+        (
+            "Y702_T703insKL",
+            "inframe_indel",
+            "GENEA.012",
+            "2c in-frame insertion inside codon range",
+        ),
+        ("Y702_T703delinsKL", "inframe_indel", "GENEA.012", None),
+    ],
+)
+def test_codon_range_takes_its_consequence_filter(
+    matcher: SmallVariantMatcher, hgvs_p: str, consequence: str, item: str, clause: str | None
+) -> None:
+    got = items(matcher, obs(hgvs_p=hgvs_p, consequence=consequence))
+    if clause is None:
+        assert item not in {i for i, _ in got}
+    else:
+        assert (item, clause) in got
+
+
+def test_codon_range_without_a_filter_matches_nothing() -> None:
+    assert codon_range_clause("E102del", "inframe_indel", "100-110", "") == ""
+    assert codon_range_clause("H105L", "missense", "100-110", "") == ""
 
 
 def test_nucleotide_allele(matcher: SmallVariantMatcher) -> None:

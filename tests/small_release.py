@@ -1,9 +1,10 @@
 """A made-up Dictionary release for small-variant matching.
 
 GENEA on chromosome 1 (exons 1000-1100, 2000-2100, 3000-3100 of model transcript TXA,
-declared RefSeq NM_A.2; alias OLDA) with one item per small-variant rule and one
-loss-of-function item; GENEP on chromosome 2, a pharmacogenomic gene with a two-component
-haplotype, one component carried by the reference genome.
+declared RefSeq NM_A.2; alias OLDA) with one item per small-variant rule, one codon range
+per consequence filter, and one loss-of-function item; GENEP on chromosome 2, a
+pharmacogenomic gene with a two-component haplotype, one component carried by the
+reference genome.
 """
 
 from __future__ import annotations
@@ -29,7 +30,12 @@ _SMALL = (
     "item_id\tsymbol\ttranscript\tspec_type\tspec\talt_set\tconsequence_filter\tlabel\n"
     "GENEA.001\tGENEA\tNM_A.2\texact_aa\tV600E\t\t\t\n"
     "GENEA.002\tGENEA\tNM_A.2\tresidue\tG12\tD|V\t\t\n"
-    "GENEA.003\tGENEA\tNM_A.2\tcodon_range\t100-110\t\t\tloop deletions, class 2\n"
+    "GENEA.003\tGENEA\tNM_A.2\tcodon_range\t100-110\t\tinframe_indel\tloop deletions, class 2\n"
+    "GENEA.008\tGENEA\tNM_A.2\tcodon_range\t200-210\t\tmissense\tdomain missense\n"
+    "GENEA.009\tGENEA\tNM_A.2\tcodon_range\t300-310\t\ttruncating\tC-terminal frameshift\n"
+    "GENEA.010\tGENEA\tNM_A.2\tcodon_range\t400-410\t\tany_protein_altering\tpseudokinase\n"
+    "GENEA.011\tGENEA\tNM_A.2\tcodon_range\t500-510\t\tinframe_deletion\tloop deletions\n"
+    "GENEA.012\tGENEA\tNM_A.2\tcodon_range\t700-710\t\tinframe_insertion\tloop insertions\n"
     "GENEA.004\tGENEA\tNM_A.2\texon\t2\t\ttruncating\texon 2 truncation\n"
     "GENEA.005\tGENEA\tNM_A.2\tconsequence_class\t*\t\thigh_impact\tC-terminal truncation\n"
     "GENEA.006\tGENEA\tNM_A.2\tsplice\texon3:acceptor\t\t\tsplice-site hotspot\n"

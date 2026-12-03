@@ -1,10 +1,11 @@
 """Match small variants to Dictionary items.
 
-A port of the Dictionary client's small-variant matching (client 0.6.5): protein change,
-residue rule and codon range on the declared transcript (or, with the relaxed policy, a
-differing one); nucleotide allele; splice window; exon with consequence filter;
-consequence class; loss-of-function consequence or ClinVar-pathogenic policy; haplotype
-(every component among the calls passed together). No threshold is applied here.
+A port of the Dictionary client's small-variant matching (client 0.6.6): protein change,
+residue rule and codon range with its consequence filter on the declared transcript (or,
+with the relaxed policy, a differing one); nucleotide allele; splice window; exon with
+consequence filter; consequence class; loss-of-function consequence or ClinVar-pathogenic
+policy; haplotype (every component among the calls passed together). No threshold is
+applied here.
 """
 
 from __future__ import annotations
@@ -77,9 +78,21 @@ def strip_version(transcript: str) -> str:
 
 
 def consequence_filter_terms(cls: str) -> tuple[str, ...]:
-    """Terms of a consequence filter class (``truncating``, ``high_impact`` or a ``;``-list)."""
+    """Terms of a consequence filter class.
+
+    ``truncating``, ``any_protein_altering``, ``high_impact``, or a ``;``-separated list of terms.
+    """
     if cls == "truncating":
         return ("stop_gained", "frameshift", "splice_canonical")
+    if cls == "any_protein_altering":
+        return (
+            "missense",
+            "inframe_indel",
+            "stop_gained",
+            "frameshift",
+            "start_lost",
+            "stop_lost",
+        )
     if cls == "high_impact":
         return (
             "stop_gained",
@@ -96,6 +109,64 @@ def _num(value: str) -> int | None:
         return int(float(value))
     except ValueError:
         return None
+
+
+_IN_FRAME_FILTERS = ("inframe_indel", "inframe_deletion", "inframe_insertion")
+
+
+def codon_range_clause(hp: str, consequence: str, spec: str, cls: str) -> str:
+    """Clause 2c for a codon-range item, or ``""`` when the variant does not match.
+
+    A variant matches when it is of the item's filter class and its affected codons lie inside
+    the range. The in-frame classes are read from the protein change: ``inframe_deletion``
+    removes more residues than it inserts, ``inframe_insertion`` the reverse, ``inframe_indel``
+    either. Every other class is read from the annotated consequence.
+
+    Args:
+        hp: one-letter protein change without ``p.``, stop written ``X``.
+        consequence: the observation's consequence in the Dictionary's terms.
+        spec: the item's range, ``lo-hi``.
+        cls: the item's consequence filter.
+    """
+    lo, hi = _num(spec.split("-")[0]), _num(spec.split("-")[-1])
+    if cls in _IN_FRAME_FILTERS:
+        if not re.search(r"del|dup|ins", hp) or "fs" in hp:
+            return ""
+        p1 = _num(re.sub(r"[^0-9]", "", hp.split("_")[0]))
+        if "_" in hp:
+            tail = re.sub(r"(del|dup|ins|delins).*$", "", re.sub(r"^[^_]*_", "", hp))
+            p2 = _num(re.sub(r"[^0-9]", "", tail))
+        else:
+            p2 = p1
+        if p1 is None or p2 is None or lo is None or hi is None or lo > p1 or hi < p2:
+            return ""
+        if cls == "inframe_indel":
+            return "2c in-frame indel inside codon range"
+        span = p2 - p1 + 1
+        n_del = span if "del" in hp else 0
+        if "dup" in hp:
+            n_ins = span
+        elif "ins" in hp:
+            n_ins = len(re.sub(r"[^A-Z]", "", re.sub(r"^.*ins", "", hp)))
+        else:
+            n_ins = 0
+        if cls == "inframe_deletion" and n_ins < n_del:
+            return "2c in-frame deletion inside codon range"
+        if cls == "inframe_insertion" and n_ins > n_del:
+            return "2c in-frame insertion inside codon range"
+        return ""
+    if consequence not in consequence_filter_terms(cls):
+        return ""
+    first = re.match(r"[^0-9]*([0-9]+)", hp)
+    p1 = _num(first.group(1)) if first else None
+    if "_" in hp:
+        last = re.match(r"[^_]*_[^0-9]*([0-9]+)", hp)
+        p2 = _num(last.group(1)) if last else None
+    else:
+        p2 = p1
+    if p1 is None or p2 is None or lo is None or hi is None or lo > p1 or hi < p2:
+        return ""
+    return f"2c {consequence} inside codon range (filter {cls})"
 
 
 @dataclass(frozen=True)
@@ -291,8 +362,10 @@ class SmallVariantMatcher:
                 clause = "2a protein change on the declared transcript"
             elif kind == "residue" and self._residue(hp, it):
                 clause = "2b residue rule"
-            elif kind == "codon_range" and self._in_codon_range(hp, it["spec"]):
-                clause = "2c in-frame indel inside codon range"
+            elif kind == "codon_range":
+                clause = codon_range_clause(hp, r.consequence, it["spec"], it["consequence_filter"])
+                if not clause:
+                    continue
             else:
                 continue
             out.append(
@@ -305,21 +378,6 @@ class SmallVariantMatcher:
         if not re.fullmatch(r"[A-Z][0-9]+[A-Z]", hp) or hp[:-1] != it["spec"] or hp.endswith("X"):
             return False
         return it["alt_set"] == "*" or hp[-1] in it["alt_set"].split("|")
-
-    @staticmethod
-    def _in_codon_range(hp: str, spec: str) -> bool:
-        if not re.search(r"del|dup|ins|delins", hp) or "fs" in hp:
-            return False
-        p1 = _num(re.sub(r"[^0-9]", "", hp.split("_")[0]) or "x")
-        if "_" in hp:
-            tail = re.sub(r"(del|dup|ins|delins).*$", "", re.sub(r"^[^_]*_", "", hp))
-            p2 = _num(re.sub(r"[^0-9]", "", tail) or "x")
-        else:
-            p2 = p1
-        lo, hi = _num(spec.split("-")[0]), _num(spec.split("-")[-1])
-        if p1 is None or p2 is None or lo is None or hi is None:
-            return False
-        return lo <= p1 and hi >= p2
 
     def _splice_windows(self, r: SmallObservation) -> list[SmallMatch]:
         chrom = norm_chrom(r.chrom)
