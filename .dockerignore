@@ -1,0 +1,32 @@
+# Keep the build context small: only what is needed to install the package.
+
+# Local test data (tens of GB of BAMs/VCFs) - never send to the Docker daemon
+testdata/
+
+# Tests and dev tooling are not needed at runtime
+tests/
+scripts/
+.github/
+
+# VCS, environments, caches
+.git/
+.venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+*.egg-info/
+build/
+dist/
+.scripts/
+.python-version
+
+# Local outputs and editor files
+*.curator.tsv
+*.out.tsv
+.DS_Store
+*.swp
+.claude/
