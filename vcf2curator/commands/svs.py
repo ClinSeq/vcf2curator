@@ -52,7 +52,6 @@ from vcf2curator.dictionary import (
     SvMatcher,
     SvObservation,
     SvReading,
-    read_partner_models,
     read_release,
     sv_reading,
     withhold,
@@ -633,16 +632,10 @@ def svs(
             "--dictionary",
             exists=True,
             file_okay=False,
-            help="Dictionary release: GENE_A/GENE_B name the exon or intron of each gene.",
-        ),
-    ] = None,
-    partner_models: Annotated[
-        Path | None,
-        typer.Option(
-            "--partner-models",
-            exists=True,
-            file_okay=False,
-            help="Partner gene tables: place breakends outside release genes too.",
+            help=(
+                "Dictionary release: GENE_A/GENE_B name the exon or intron of each gene, "
+                "also outside release genes when the release carries partner gene tables."
+            ),
         ),
     ] = None,
     build: Annotated[
@@ -667,16 +660,19 @@ def svs(
 
     try:
         _check_options(targets, wgs, bam, evidence_bam)
-        if partner_models is not None and dictionary is None:
-            raise InputValidationError("--partner-models requires --dictionary.")
         placer = None
         matcher = None
         if dictionary is not None:
             release = read_release(dictionary)
-            partners = read_partner_models(partner_models) if partner_models else None
-            placer = Placer(release, build, partners)
+            placer = Placer(release, build)
             matcher = SvMatcher(release, placer)
             logger.info("Dictionary release %s, build %s", release.version, build.value)
+            if release.partners is None:
+                logger.warning(
+                    "Release %s carries no partner gene tables: breakends outside its genes "
+                    "are not placed.",
+                    release.version,
+                )
         annotations = SvAnnotations(
             genes=load_bed(genes, require_name=True),
             exons=load_bed(exons),

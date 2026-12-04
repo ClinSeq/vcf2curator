@@ -341,7 +341,8 @@ class Placer:
     Args:
         release: The Dictionary release.
         build: Genome build.
-        partners: The partner gene tables, or ``None`` to place on release genes only.
+        partners: The partner gene tables; by default those the release carries. With
+            neither, breakends are placed on release genes only.
     """
 
     def __init__(
@@ -350,6 +351,8 @@ class Placer:
         self.build = build
         self.release_tables = _release_tables(release, build)
         self.partner_tables: PlacementTables | None = None
+        if partners is None:
+            partners = release.partners
         if partners is not None:
             # A release gene without coordinates on this build is placed on the partner tables.
             self.partner_tables = _partner_tables(

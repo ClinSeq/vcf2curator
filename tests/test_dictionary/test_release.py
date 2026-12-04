@@ -103,6 +103,17 @@ def test_partner_models_read_and_verify(partner_dir: Path) -> None:
     assert pm.tables["genes_hg19"]["strand"].tolist() == ["+"]
 
 
+def test_release_carries_its_partner_models(made_up_release_with_partners: Path) -> None:
+    release = read_release(made_up_release_with_partners)
+    assert release.partners is not None
+    assert release.partners.version == "partners_v1"
+    assert release.partners.path == made_up_release_with_partners
+
+
+def test_release_without_partner_models(release_dir: Path) -> None:
+    assert read_release(release_dir).partners is None
+
+
 def test_partner_models_refuse_a_missing_table(partner_dir: Path) -> None:
     manifest = partner_dir / "MANIFEST.tsv"
     lines = [ln for ln in manifest.read_text().splitlines() if "exons_hg38" not in ln]
