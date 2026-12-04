@@ -7,6 +7,7 @@ from typing import Annotated
 import typer
 
 from vcf2curator import __version__
+from vcf2curator.commands.cnvs import cnvs
 from vcf2curator.commands.igv_relocate import igv_relocate
 from vcf2curator.commands.igv_session import igv_session_app
 from vcf2curator.commands.igv_snapshots import igv_snapshots_app
@@ -25,6 +26,7 @@ app = typer.Typer(
 app.command()(validate)
 app.command()(snvs)
 app.command()(svs)
+app.command()(cnvs)
 app.add_typer(igv_session_app, name="igv-session")
 app.command(name="igv-relocate")(igv_relocate)
 app.command()(qc)

@@ -251,6 +251,28 @@ touching a contig outside 1–22/X/Y (with or without `chr`) are skipped.
 | `--same-start-fraction` | `0.6` | SAME_START_READS: max share of reads at one position |
 | `--min-distinct-reads` | `3` | SAME_START_READS: min distinct read positions |
 
+### `cnvs` — Jumble segment table → Curator table
+
+```bash
+vcf2curator cnvs -i sample.cns -o sample_ann.cns --dictionary /path/to/release --build hg19
+```
+
+- Every column and value of the `.cns` is written back unchanged, `gene` included;
+  only `curate` is filled (replaced in place when present, appended last otherwise).
+  The table needs `chromosome`, `start`, `end` and `log2`.
+- Without `--dictionary`, `curate` lists `--curation-ann` comments for the genes in
+  the `gene` column, matched on `--project` (default `PANCANCER`) and `--vcftype`.
+- With `--dictionary`, `curate` lists the genes a curator may review on the segment;
+  it is not a call. Above log2 0, the amplification candidates: genes with an
+  amplification item whose exons the segment overlaps, and amplification regions by
+  name (spaces as `_`). Below log2 0, the homozygous-deletion candidates: genes with a
+  homozygous-deletion or
+  loss-of-function item whose transcript's exons the segment overlaps, and
+  intragenic-deletion items any of whose named exons it overlaps, as `EGFR(ex2-7)`.
+  Entries are in genomic order, separated by spaces, e.g. `KRAS`, `CDKN2A CDKN2B`.
+  Provisional bounds (`vcf2curator/dictionary/provisional.py`):
+  no list on a segment longer than 20 Mb (log2 above 0) or 10 Mb (below 0).
+
 ### `igv-session` — input files → IGV session XML
 
 Two subcommands, each writing one session into `--outdir` (created if missing):

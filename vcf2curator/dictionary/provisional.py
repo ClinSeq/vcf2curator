@@ -20,6 +20,12 @@ SHORT_INVERSION_MAX_LENGTH = 1000
 GENERIC_WINDOW_MIN_SUPPORT = 10
 """A flank-window match with any partner needs at least this many supporting reads."""
 
+AMP_MAX_SEGMENT = 20_000_000
+"""A copy-number segment longer than this (bp) lists no amplification candidates."""
+
+HOMDEL_MAX_SEGMENT = 10_000_000
+"""A copy-number segment longer than this (bp) lists no homozygous-deletion candidates."""
+
 
 def withhold(
     matches: Sequence[SvMatch],
