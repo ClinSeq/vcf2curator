@@ -211,10 +211,10 @@ touching a contig outside 1–22/X/Y (with or without `chr`) are skipped.
 - **TOOL** is `gridss`.
 - **Dictionary** (optional): `--dictionary` (a Dictionary release directory) names
   the exon or intron of each gene holding a breakend in GENE_A/GENE_B, e.g.
-  `GENEA int3`; several genes are joined by `/`. `--partner-models` (needs
-  `--dictionary`) also places breakends in protein-coding genes outside the
-  release. `--build` (`hg19` default, `hg38`) selects the build. A breakend in no
-  such gene keeps the `--genes` name. Both directories are checked against their
+  `GENEA int3`; several genes are joined by `/`. A release that carries the
+  partner gene tables also places breakends in protein-coding genes outside its
+  own genes. `--build` (`hg19` default, `hg38`) selects the build. A breakend in no
+  such gene keeps the `--genes` name. The release is checked against its
   manifests. With `--dictionary`, each event is also matched to the release's
   fusion, structural-variant and loss-of-function items:
   - CURATE lists the readings, e.g.
