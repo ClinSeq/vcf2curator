@@ -408,3 +408,149 @@ def test_svs_partner_models_need_dictionary(
     result = runner.invoke(app, args)
     assert result.exit_code == 3
     assert not out.exists()
+
+
+_DICTIONARY_VCF = """##fileformat=VCFv4.2
+##INFO=<ID=EVENT,Number=1,Type=String,Description="Event ID">
+##INFO=<ID=MATEID,Number=.,Type=String,Description="Mate breakend ID">
+##INFO=<ID=VF,Number=1,Type=Integer,Description="Supporting fragments">
+##INFO=<ID=TAF,Number=.,Type=Float,Description="Tumour allele fraction">
+##INFO=<ID=BPNAMES,Number=.,Type=String,Description="Supporting read names">
+##contig=<ID=1,length=20000>
+##contig=<ID=2,length=50000>
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO
+2\t11000\tfus_o\tA\tA[1:3050[\t500\tPASS\tEVENT=fus;MATEID=fus_h;VF=30;TAF=0.2
+1\t3050\tfus_h\tA\t]2:11000]A\t500\tPASS\tEVENT=fus;MATEID=fus_o;VF=30;TAF=0.2
+1\t1050\tlow_o\tA\tA[1:2050[\t500\tPASS\tEVENT=low;MATEID=low_h;VF=5;TAF=0.1
+1\t2050\tlow_h\tA\t]1:1050]A\t500\tPASS\tEVENT=low;MATEID=low_o;VF=5;TAF=0.1
+1\t5000\tdel_o\tA\tA[1:5800[\t500\tPASS\tEVENT=del;MATEID=del_h;VF=20;TAF=0.3
+1\t5800\tdel_h\tA\t]1:5000]A\t500\tPASS\tEVENT=del;MATEID=del_o;VF=20;TAF=0.3
+1\t1500\ttra_o\tA\tA[2:25000[\t500\tPASS\tEVENT=tra;MATEID=tra_h;VF=40;TAF=0.4
+2\t25000\ttra_h\tA\t]1:1500]A\t500\tPASS\tEVENT=tra;MATEID=tra_o;VF=40;TAF=0.4
+"""
+
+
+def test_svs_with_dictionary_fills_curate_and_assessment(
+    tmp_path: Path, made_up_release: Path, made_up_partners: Path
+) -> None:
+    vcf = tmp_path / "dictionary.gridss.vcf"
+    vcf.write_text(_DICTIONARY_VCF)
+    exons = tmp_path / "exons.bed"
+    exons.write_text("1\t1000\t1100\n1\t2000\t2100\n1\t5500\t5600\n")
+    out = tmp_path / "out.sv.tsv"
+    args = [
+        "svs",
+        "-i",
+        str(vcf),
+        "-o",
+        str(out),
+        "--vcftype",
+        "somatic",
+        "--sdid",
+        "S",
+        "--project",
+        "PROJ",
+        "--wgs",
+        "--exons",
+        str(exons),
+        "--dictionary",
+        str(made_up_release),
+        "--partner-models",
+        str(made_up_partners),
+    ]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.stdout
+    lines = out.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    rows = [dict(zip(header, line.split("\t"), strict=True)) for line in lines[1:]]
+    by_start = {(r["CHROM_A"], r["START_A"]): r for r in rows}
+    assert all(r["CGC_ANN"] == "" for r in rows)
+    # Fusion GENEC::GENEA, in frame, orientation verified; one row per side of the translocation.
+    fusion = by_start[("2", "11000")]
+    # A translocation gives no loss-of-function reading (provisional threshold).
+    assert fusion["CURATE"] == "GENEC::GENEA fusion [in_frame; verified]"
+    assert (fusion["CURATOR"], fusion["ASSESSMENT"]) == ("YES", "FUSION")
+    assert by_start[("1", "3050")]["ASSESSMENT"] == "FUSION"
+    # Below the support floor: the reading is shown, ASSESSMENT is not prefilled.
+    low = by_start[("1", "1049")]
+    assert (low["CURATE"], low["ASSESSMENT"]) == ("GENEA inactivation", "")
+    # An interval item reads as activation.
+    deletion = by_start[("1", "4999")]
+    assert (deletion["CURATE"], deletion["ASSESSMENT"]) == ("GENEB activation", "ACTIVATION")
+    tra = by_start[("1", "1500")]
+    assert (tra["CURATE"], tra["ASSESSMENT"]) == ("", "")
+    # Whole-genome CURATOR: a breakend in a Dictionary gene on either side.
+    assert by_start[("2", "25000")]["CURATOR"] == "YES"
+
+
+def test_svs_with_dictionary_curator_needs_a_dictionary_gene(
+    tmp_path: Path, made_up_release: Path
+) -> None:
+    vcf = tmp_path / "away.gridss.vcf"
+    vcf.write_text(
+        _DICTIONARY_VCF.split("#CHROM")[0] + "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "2\t20000\ta_o\tA\tA[2:30000[\t500\tPASS\tEVENT=a;MATEID=a_h;VF=30;TAF=0.2\n"
+        "2\t30000\ta_h\tA\t]2:20000]A\t500\tPASS\tEVENT=a;MATEID=a_o;VF=30;TAF=0.2\n"
+    )
+    out = tmp_path / "out.sv.tsv"
+    args = [
+        "svs",
+        "-i",
+        str(vcf),
+        "-o",
+        str(out),
+        "--vcftype",
+        "somatic",
+        "--sdid",
+        "S",
+        "--project",
+        "PROJ",
+        "--wgs",
+        "--dictionary",
+        str(made_up_release),
+    ]
+    assert runner.invoke(app, args).exit_code == 0
+    header, row = (line.split("\t") for line in out.read_text(encoding="utf-8").splitlines())
+    assert dict(zip(header, row, strict=True))["CURATOR"] == "NO"
+
+
+def test_svs_with_dictionary_panel_curator_needs_the_footprint(
+    tmp_path: Path, made_up_release: Path
+) -> None:
+    vcf = tmp_path / "dictionary.gridss.vcf"
+    vcf.write_text(_DICTIONARY_VCF)
+    exons = tmp_path / "exons.bed"
+    exons.write_text("1\t1000\t1100\n1\t2000\t2100\n1\t5500\t5600\n")
+    targets = tmp_path / "targets.bed"
+    targets.write_text("1\t5700\t5750\n")
+    out = tmp_path / "out.sv.tsv"
+    args = [
+        "svs",
+        "-i",
+        str(vcf),
+        "-o",
+        str(out),
+        "--vcftype",
+        "somatic",
+        "--sdid",
+        "S",
+        "--project",
+        "PROJ",
+        "--targets",
+        str(targets),
+        "--exons",
+        str(exons),
+        "--dictionary",
+        str(made_up_release),
+    ]
+    assert runner.invoke(app, args).exit_code == 0
+    lines = out.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    rows = {
+        (r["CHROM_A"], r["START_A"]): r
+        for r in (dict(zip(header, line.split("\t"), strict=True)) for line in lines[1:])
+    }
+    # A Dictionary-gene event with a breakend within 150 bp of a target.
+    assert rows[("1", "4999")]["CURATOR"] == "YES"
+    # A Dictionary-gene event with neither breakend near a target.
+    assert rows[("1", "1049")]["CURATOR"] == "NO"

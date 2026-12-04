@@ -95,6 +95,7 @@ def test_somatic_panel_rows(fixtures_dir: Path) -> None:
         "CGC_ANN": "TSG",
         "CURATOR": "YES",
         "CURATE": "BRCA1 check LOH",
+        "ASSESSMENT": "",
     }
     assert by_type["INS"]["SV_LENGTH"] == 20
     # On target but no exon in the span -> NO.

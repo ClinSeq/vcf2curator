@@ -44,7 +44,19 @@ from vcf2curator.annotations.intervals import (
 from vcf2curator.commands._shared import QuietOpt, VerboseOpt, fail
 from vcf2curator.curator.schema import SV_COLUMNS, VcfType
 from vcf2curator.curator.writer import CuratorWriter, Row
-from vcf2curator.dictionary import Build, Placer, read_partner_models, read_release
+from vcf2curator.dictionary import (
+    PREFILL_MIN_SUPPORT,
+    Build,
+    Placement,
+    Placer,
+    SvMatcher,
+    SvObservation,
+    SvReading,
+    read_partner_models,
+    read_release,
+    sv_reading,
+    withhold,
+)
 from vcf2curator.exceptions import InputValidationError, Vcf2CuratorError
 from vcf2curator.logging_config import configure_logging, get_logger
 from vcf2curator.resources.reference import (
@@ -97,6 +109,7 @@ class SvAnnotations:
         targets: Capture target intervals, or ``None`` for whole-genome data.
         curation: Curation table, or ``None`` when not supplied.
         placer: Places breakends on Dictionary genes, or ``None`` without a release.
+        matcher: Matches events to Dictionary items, or ``None`` without a release.
     """
 
     genes: IntervalIndex
@@ -105,6 +118,7 @@ class SvAnnotations:
     targets: IntervalIndex | None
     curation: pd.DataFrame | None
     placer: Placer | None = None
+    matcher: SvMatcher | None = None
 
 
 @dataclass(frozen=True)
@@ -266,12 +280,60 @@ def _genes(annotations: SvAnnotations, chrom: str, start: int, end: int) -> str:
     return ",".join(names) if names else "NA"
 
 
-def _gene_label(annotations: SvAnnotations, chrom: str, pos: int, fallback: str) -> str:
+def _gene_label(placements: list[Placement] | None, fallback: str) -> str:
     """Exon or intron of each gene holding the breakend, or ``fallback`` when none."""
-    if annotations.placer is None:
-        return fallback
-    placements = annotations.placer.place(chrom, pos)
     return "/".join(p.label for p in placements) if placements else fallback
+
+
+_SV_TYPE = {
+    SvType.DEL: "deletion",
+    SvType.DUP: "duplication",
+    SvType.INV: "inversion",
+    SvType.INS: "insertion",
+    SvType.TRA: "translocation",
+}
+
+
+def _reading(
+    event: SvEvent,
+    matcher: SvMatcher,
+    vcftype: VcfType,
+    in_release: tuple[bool, bool],
+) -> SvReading:
+    """The Dictionary's reading of an event after the provisional thresholds.
+
+    A germline event never reads as a fusion.
+    """
+    bnd = event.bnd
+    observation = SvObservation(
+        obs_id="event",
+        chr1=bnd.chrom,
+        pos1=bnd.pos,
+        chr2=bnd.partner_chrom,
+        pos2=bnd.partner_pos,
+        sv_type=_SV_TYPE[event.svtype],
+        junction_observed=any(in_release) and vcftype is VcfType.SOMATIC,
+        orient1=bnd.strand,
+        orient2=bnd.partner_strand,
+        cipos1=event.cipos,
+        cipos2=event.partner_cipos,
+    )
+    length = abs(bnd.partner_pos - bnd.pos) if bnd.chrom == bnd.partner_chrom else None
+    kept = withhold(
+        matcher.match([observation]),
+        sv_type=observation.sv_type,
+        length=length,
+        support=event.support,
+        generic_windows=matcher.generic_windows,
+    )
+    return sv_reading(kept)
+
+
+def _assessment(event: SvEvent, reading: SvReading, curator: str) -> str:
+    """ASSESSMENT prefilled from the reading on CURATOR=YES events with enough support."""
+    if curator != "YES" or event.support < PREFILL_MIN_SUPPORT:
+        return ""
+    return reading.assessment
 
 
 def _cgc_annotations(cgc: dict[str, str], *gene_fields: str) -> list[str]:
@@ -296,14 +358,27 @@ def _curator_flag(
     annotations: SvAnnotations,
     vcftype: VcfType,
     filters: SvFilterConfig,
+    in_release: bool | None = None,
 ) -> str:
-    """Decide CURATOR: base rule, then germline support, then exon overlap."""
+    """Decide CURATOR: base rule, then germline support, then exon overlap.
+
+    Base rule with ``in_release`` given: a breakend in a Dictionary gene and, on panel
+    data, a breakend within the padding of a capture target (the panel's footprint).
+    Without it: on panel data, a breakend near a target (a translocation) or a target
+    within the event's span; on whole-genome data, either gene in the Cancer Gene Census.
+    """
     chrom_a, chrom_b = coords["CHROM_A"], coords["CHROM_B"]
     start_a, end_a = coords["START_A"], coords["END_A"]
     start_b, end_b = coords["START_B"], coords["END_B"]
     pad = filters.target_padding
 
-    if annotations.targets is None:
+    if in_release is not None:
+        on = in_release and (
+            annotations.targets is None
+            or near_any(annotations.targets, chrom_a, (start_a, end_a), pad)
+            or near_any(annotations.targets, chrom_b, (start_b, end_b), pad)
+        )
+    elif annotations.targets is None:
         on = has_cgc
     elif event.svtype is SvType.TRA:
         on = near_any(annotations.targets, chrom_a, (start_a, end_a), pad) or near_any(
@@ -355,9 +430,7 @@ def build_row(
     gene_a = _genes(annotations, bnd.chrom, start_a, end_a)
     gene_b = _genes(annotations, bnd.partner_chrom, start_b, end_b)
     genes_sorted = ",".join(sorted([gene_a, gene_b]))
-    cgc = _cgc_annotations(annotations.cgc, gene_a, gene_b)
-
-    return {
+    row: dict[str, Any] = {
         **coords,
         "IGV_COORD": f"{bnd.chrom}:{bnd.pos} {bnd.partner_chrom}:{start_b}",
         "SVTYPE": event.svtype.value,
@@ -367,12 +440,39 @@ def build_row(
         "TOOL": "gridss",
         "SDID": sdid,
         "SAMPLE": vcftype.value,
-        "GENE_A": _gene_label(annotations, bnd.chrom, bnd.pos, gene_a),
-        "GENE_B": _gene_label(annotations, bnd.partner_chrom, bnd.partner_pos, gene_b),
+        "GENE_A": gene_a,
+        "GENE_B": gene_b,
         "GENE_A-GENE_B-sorted": genes_sorted,
-        "CGC_ANN": ",".join(cgc),
-        "CURATOR": _curator_flag(event, coords, bool(cgc), annotations, vcftype, filters),
-        "CURATE": _curate(annotations, genes_sorted, project, vcftype),
+    }
+    placed_a = placed_b = None
+    if annotations.placer is not None:
+        placed_a = annotations.placer.place(bnd.chrom, bnd.pos)
+        placed_b = annotations.placer.place(bnd.partner_chrom, bnd.partner_pos)
+        row["GENE_A"] = _gene_label(placed_a, gene_a)
+        row["GENE_B"] = _gene_label(placed_b, gene_b)
+    if annotations.matcher is None or placed_a is None or placed_b is None:
+        cgc = _cgc_annotations(annotations.cgc, gene_a, gene_b)
+        return {
+            **row,
+            "CGC_ANN": ",".join(cgc),
+            "CURATOR": _curator_flag(event, coords, bool(cgc), annotations, vcftype, filters),
+            "CURATE": _curate(annotations, genes_sorted, project, vcftype),
+            "ASSESSMENT": "",
+        }
+    in_release = (
+        any(p.placed_by == "release" for p in placed_a),
+        any(p.placed_by == "release" for p in placed_b),
+    )
+    curator = _curator_flag(
+        event, coords, False, annotations, vcftype, filters, in_release=any(in_release)
+    )
+    reading = _reading(event, annotations.matcher, vcftype, in_release)
+    return {
+        **row,
+        "CGC_ANN": "",
+        "CURATOR": curator,
+        "CURATE": ",".join(reading.entries),
+        "ASSESSMENT": _assessment(event, reading, curator),
     }
 
 
@@ -476,11 +576,18 @@ def svs(
     targets: Annotated[
         Path | None,
         typer.Option(
-            "--targets", exists=True, dir_okay=False, help="Capture targets BED (panel data)."
+            "--targets",
+            exists=True,
+            dir_okay=False,
+            help="Capture targets BED (panel data); CURATOR needs a breakend near a target.",
         ),
     ] = None,
     wgs: Annotated[
-        bool, typer.Option("--wgs", help="Whole-genome data: CURATOR uses CGC genes.")
+        bool,
+        typer.Option(
+            "--wgs",
+            help="Whole-genome data: CURATOR uses CGC genes (Dictionary genes with --dictionary).",
+        ),
     ] = False,
     curation: Annotated[
         Path,
@@ -563,10 +670,12 @@ def svs(
         if partner_models is not None and dictionary is None:
             raise InputValidationError("--partner-models requires --dictionary.")
         placer = None
+        matcher = None
         if dictionary is not None:
             release = read_release(dictionary)
             partners = read_partner_models(partner_models) if partner_models else None
             placer = Placer(release, build, partners)
+            matcher = SvMatcher(release, placer)
             logger.info("Dictionary release %s, build %s", release.version, build.value)
         annotations = SvAnnotations(
             genes=load_bed(genes, require_name=True),
@@ -575,6 +684,7 @@ def svs(
             targets=load_bed(targets) if targets else None,
             curation=load_curation(curation),
             placer=placer,
+            matcher=matcher,
         )
         events = read_events(input_file, vcftype, need_read_names=bam is not None)
         alignments: AlignmentsByName = {}
