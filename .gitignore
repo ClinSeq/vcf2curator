@@ -27,3 +27,6 @@ testdata/
 # OS / editor
 .DS_Store
 *.swp
+
+# MkDocs build output
+site/

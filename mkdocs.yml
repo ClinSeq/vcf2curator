@@ -1,0 +1,111 @@
+site_name: vcf2curator
+site_description: Transform raw bioinformatics pipeline output into Curator-ready tables.
+site_url: https://clinseq.github.io/vcf2curator/
+repo_url: https://github.com/ClinSeq/vcf2curator
+repo_name: ClinSeq/vcf2curator
+edit_uri: edit/main/docs/
+copyright: Copyright &copy; ClinSeq
+
+theme:
+  name: material
+  language: en
+  icon:
+    logo: material/dna
+    repo: fontawesome/brands/github
+  font:
+    text: Inter
+    code: JetBrains Mono
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - navigation.instant
+    - navigation.tracking
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - content.action.edit
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+plugins:
+  - search
+
+# Pages kept in docs/ but left out of the site for now.
+exclude_docs: |
+  reference/dictionary.md
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/ClinSeq/vcf2curator
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - getting-started/index.md
+      - Installation: getting-started/installation.md
+      - Quick start: getting-started/quickstart.md
+  - Commands:
+      - commands/index.md
+      - validate: commands/validate.md
+      - snvs: commands/snvs.md
+      - svs: commands/svs.md
+      - cnvs: commands/cnvs.md
+      - qc: commands/qc.md
+      - igv-session: commands/igv-session.md
+      - igv-relocate: commands/igv-relocate.md
+      - igv-snapshots: commands/igv-snapshots.md
+      - profile: commands/profile.md
+  - Reference:
+      - reference/index.md
+      - Output tables: reference/output-tables.md
+      # - Dictionary releases: reference/dictionary.md   # hidden for now
+      - Bundled reference files: reference/reference-files.md
+      - Exit codes and logging: reference/exit-codes.md
+  - Development: development.md
