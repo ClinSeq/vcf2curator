@@ -127,7 +127,7 @@ def _svs_args(fixtures_dir: Path, out: Path, *extra: str) -> list[str]:
         "somatic",
         "--sdid",
         "P-0001-T-01",
-        "--project",
+        "--cancer-type",
         "PROJ",
         "--genes",
         str(fixtures_dir / "sv_genes.bed"),
@@ -161,6 +161,32 @@ def test_svs_end_to_end_with_evidence_bam(fixtures_dir: Path, sv_bam: Path, tmp_
     assert len(lines) == 1 + 5  # the DUP event fails SAME_START_READS
     assert evidence.exists()
     assert Path(str(evidence) + ".bai").exists()
+
+
+@pytest.mark.parametrize(
+    ("cancer_type", "expected"), [(None, set()), ("PROJ", {"BRCA1 check LOH"})]
+)
+def test_svs_curate_is_matched_on_cancer_type(
+    fixtures_dir: Path, tmp_path: Path, cancer_type: str | None, expected: set[str]
+) -> None:
+    out = tmp_path / "out.sv.tsv"
+    args = _svs_args(
+        fixtures_dir,
+        out,
+        "--targets",
+        str(fixtures_dir / "sv_targets.bed"),
+        "--curation-ann",
+        str(fixtures_dir / "sv_curation.csv"),
+    )
+    i = args.index("--cancer-type")
+    del args[i : i + 2]  # the default, PANCANCER, has no row in the fixture table
+    if cancer_type is not None:
+        args += ["--cancer-type", cancer_type]
+    assert runner.invoke(app, args).exit_code == 0
+    lines = out.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    curate = {dict(zip(header, line.split("\t"), strict=True))["CURATE"] for line in lines[1:]}
+    assert curate - {""} == expected
 
 
 def test_svs_uses_bundled_references_by_default(fixtures_dir: Path, tmp_path: Path) -> None:
@@ -448,7 +474,7 @@ def test_svs_with_dictionary_fills_curate_and_assessment(
         "somatic",
         "--sdid",
         "S",
-        "--project",
+        "--cancer-type",
         "PROJ",
         "--wgs",
         "--exons",
@@ -503,7 +529,7 @@ def test_svs_with_dictionary_curator_needs_a_dictionary_gene(
         "somatic",
         "--sdid",
         "S",
-        "--project",
+        "--cancer-type",
         "PROJ",
         "--wgs",
         "--dictionary",
@@ -534,7 +560,7 @@ def test_svs_with_dictionary_panel_curator_needs_the_footprint(
         "somatic",
         "--sdid",
         "S",
-        "--project",
+        "--cancer-type",
         "PROJ",
         "--targets",
         str(targets),

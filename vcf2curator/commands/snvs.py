@@ -40,7 +40,6 @@ Behavioural notes vs. the original script (intentional, flagged for review):
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,7 +56,13 @@ from vcf2curator.annotations.hotspot import (
     check_noncoding_hotspot,
     load_hotspot,
 )
-from vcf2curator.commands._shared import QuietOpt, VerboseOpt, fail
+from vcf2curator.commands._shared import (
+    DEFAULT_CANCER_TYPE,
+    CancerTypeOpt,
+    QuietOpt,
+    VerboseOpt,
+    fail,
+)
 from vcf2curator.curator.schema import VcfType, columns_for
 from vcf2curator.curator.writer import CuratorWriter, Row
 from vcf2curator.dictionary import Build, Release, read_release
@@ -145,6 +150,7 @@ class SnvParser:
         dictionary: Dictionary release; when given, HOTSPOT, ASSESSMENT and CURATE
             come from its items and the other resources are not read.
         build: Genome build of the VCF, for ``dictionary``.
+        cancer_type: Cancer type matched against the curation table's ``prefix`` column.
     """
 
     vcftype: VcfType
@@ -158,6 +164,7 @@ class SnvParser:
     normal_name: str | None = None
     dictionary: Release | None = None
     build: Build = Build.HG19
+    cancer_type: str = DEFAULT_CANCER_TYPE
 
     def columns(self) -> tuple[str, ...]:
         """Return the Curator columns for this VCF type."""
@@ -269,7 +276,6 @@ class SnvParser:
         resources = self._load_resources()
         readings = self._dictionary_readings(input_path) if self.dictionary is not None else None
         vcf = self._open(input_path)
-        project = os.path.basename(str(input_path)).split("-")[0]
         keep_filters = self.filters.resolved_filters(self.vcftype)
 
         try:
@@ -279,7 +285,7 @@ class SnvParser:
                 if "CSQ" not in record.info:
                     continue
                 row = self._process_record(
-                    record, csq_keys, resources, project, keep_filters, samples, readings
+                    record, csq_keys, resources, keep_filters, samples, readings
                 )
                 if row is not None:
                     yield row
@@ -319,7 +325,6 @@ class SnvParser:
         record: pysam.VariantRecord,
         csq_keys: list[str],
         resources: _Resources,
-        project: str,
         keep_filters: frozenset[str],
         samples: _Samples,
         readings: _Readings | None = None,
@@ -356,7 +361,9 @@ class SnvParser:
             hotspot = self._annotate_hotspot(record, gene, hgvsp, consequence, is_snp, resources)
             curate = ""
             if resources.curation is not None:
-                curate = annotate_curate_tag(resources.curation, project, gene, self.vcftype.value)
+                curate = annotate_curate_tag(
+                    resources.curation, self.cancer_type, gene, self.vcftype.value
+                )
         aa_change = tri_to_single_aa(hgvsp.split("p.")[1]) if hgvsp else ""
 
         shared = _SharedFields(
@@ -862,6 +869,7 @@ def snvs(
             show_default=default_label("curation"),
         ),
     ] = DEFAULT_CURATION,
+    cancer_type: CancerTypeOpt = DEFAULT_CANCER_TYPE,
     tumor_name: Annotated[
         str | None,
         typer.Option(
@@ -941,6 +949,7 @@ def snvs(
         tumor_name=tumor_name,
         normal_name=normal_name,
         build=build,
+        cancer_type=cancer_type,
     )
 
     try:

@@ -26,6 +26,15 @@ _EXIT_CODES: dict[type[Vcf2CuratorError], int] = {
 VerboseOpt = Annotated[bool, typer.Option("--verbose", "-v", help="Enable debug logging.")]
 QuietOpt = Annotated[bool, typer.Option("--quiet", "-q", help="Only log errors.")]
 
+DEFAULT_CANCER_TYPE = "PANCANCER"
+CancerTypeOpt = Annotated[
+    str,
+    typer.Option(
+        "--cancer-type",
+        help="Cancer type matched against the curation table's prefix column.",
+    ),
+]
+
 
 def fail(exc: Vcf2CuratorError) -> NoReturn:
     """Log a domain error and exit with its dedicated exit code."""

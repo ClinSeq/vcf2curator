@@ -41,7 +41,13 @@ from vcf2curator.annotations.intervals import (
     overlapping_names,
     overlaps_any,
 )
-from vcf2curator.commands._shared import QuietOpt, VerboseOpt, fail
+from vcf2curator.commands._shared import (
+    DEFAULT_CANCER_TYPE,
+    CancerTypeOpt,
+    QuietOpt,
+    VerboseOpt,
+    fail,
+)
 from vcf2curator.curator.schema import SV_COLUMNS, VcfType
 from vcf2curator.curator.writer import CuratorWriter, Row
 from vcf2curator.dictionary import (
@@ -341,11 +347,13 @@ def _cgc_annotations(cgc: dict[str, str], *gene_fields: str) -> list[str]:
     return sorted({cgc[g] for g in genes if cgc.get(g)})
 
 
-def _curate(annotations: SvAnnotations, genes_sorted: str, project: str, vcftype: VcfType) -> str:
+def _curate(
+    annotations: SvAnnotations, genes_sorted: str, cancer_type: str, vcftype: VcfType
+) -> str:
     if annotations.curation is None:
         return ""
     tags = [
-        annotate_curate_tag(annotations.curation, project, gene, vcftype.value)
+        annotate_curate_tag(annotations.curation, cancer_type, gene, vcftype.value)
         for gene in genes_sorted.split(",")
     ]
     return ",".join(tag for tag in tags if tag)
@@ -401,7 +409,7 @@ def build_row(
     *,
     vcftype: VcfType,
     sdid: str,
-    project: str,
+    cancer_type: str,
     filters: SvFilterConfig,
 ) -> Row:
     """Build the Curator row for one event, using the legacy coordinate scheme."""
@@ -456,7 +464,7 @@ def build_row(
             **row,
             "CGC_ANN": ",".join(cgc),
             "CURATOR": _curator_flag(event, coords, bool(cgc), annotations, vcftype, filters),
-            "CURATE": _curate(annotations, genes_sorted, project, vcftype),
+            "CURATE": _curate(annotations, genes_sorted, cancer_type, vcftype),
             "ASSESSMENT": "",
         }
     in_release = (
@@ -510,12 +518,14 @@ def build_rows(
     *,
     vcftype: VcfType,
     sdid: str,
-    project: str,
+    cancer_type: str,
     filters: SvFilterConfig,
 ) -> Iterator[Row]:
     """Yield Curator rows for ``events`` in legacy sort order."""
     rows = [
-        build_row(e, annotations, vcftype=vcftype, sdid=sdid, project=project, filters=filters)
+        build_row(
+            e, annotations, vcftype=vcftype, sdid=sdid, cancer_type=cancer_type, filters=filters
+        )
         for e in events
     ]
     yield from sorted(rows, key=_sort_key)
@@ -541,9 +551,6 @@ def svs(
     output: Annotated[Path, typer.Option("--output", "-o", help="Destination Curator TSV.")],
     vcftype: Annotated[VcfType, typer.Option("--vcftype", help="Call set type.")],
     sdid: Annotated[str, typer.Option("--sdid", help="Sample ID written to the SDID column.")],
-    project: Annotated[
-        str, typer.Option("--project", help="Project prefix used for curation lookups.")
-    ],
     genes: Annotated[
         Path,
         typer.Option(
@@ -599,6 +606,7 @@ def svs(
             show_default=default_label("curation"),
         ),
     ] = DEFAULT_CURATION,
+    cancer_type: CancerTypeOpt = DEFAULT_CANCER_TYPE,
     bam: Annotated[
         Path | None,
         typer.Option(
@@ -693,7 +701,12 @@ def svs(
             alignments = collect_alignments(bam, wanted)
             events = drop_same_start_events(events, alignments, filters)
         rows = build_rows(
-            events, annotations, vcftype=vcftype, sdid=sdid, project=project, filters=filters
+            events,
+            annotations,
+            vcftype=vcftype,
+            sdid=sdid,
+            cancer_type=cancer_type,
+            filters=filters,
         )
 
         if dry_run:
