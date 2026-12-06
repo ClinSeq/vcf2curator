@@ -149,8 +149,23 @@ Annotation resources (`--hotspot-snv`, `--hotspot-indel`, `--curation-ann`)
 default to the bundled reference set; pass a path to override. `--cgc` is optional.
 See [Bundled reference files](#bundled-reference-files).
 
-- No `OncoKB` or `NUM_TOOLS` columns.
+- No `OncoKB` or `NUM_TOOLS` columns; `ASSESSMENT` is the last column.
 - `RSID` keeps only dbSNP `rs` identifiers.
+- **Dictionary** (optional): `--dictionary` (a Dictionary release directory) and
+  `--build` (`hg19` default). Every record is matched to the release's small-variant
+  and loss-of-function items; the hotspot tables, the curation table, `--cgc` and the
+  built-in non-coding hotspot loci are then not read.
+  - `HOTSPOT`: `Hotspot` for an exact match (protein change, nucleotide allele),
+    `Warmspot` for a rule match (residue, codon range, splice window, exon with
+    consequence, consequence class); never from a loss-of-function item or a
+    pharmacogenomic gene.
+  - `ASSESSMENT`: `HOTSPOT` when `HOTSPOT` is set, else `HIGH` when a
+    loss-of-function item matched, else empty.
+  - `CURATE`: `<gene> <label>` per matched item and `<gene> loss of function`,
+    joined by `,`.
+  - `CGC_ANN` is empty. A somatic record is kept when the filters below keep it or
+    any item matched; whole-genome germline needs a release gene instead of a
+    Cancer Gene Census gene.
 - Unused FORMAT/INFO header definitions are relaxed in memory to
   `Number=.,Type=String`; the file is not modified.
 - Never relaxed: FORMAT `GT`, `DP`, `AD`, `AF`, `VAF`, `DP4`; INFO `CSQ`.
