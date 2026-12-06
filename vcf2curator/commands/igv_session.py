@@ -17,8 +17,9 @@ Behavioural notes vs. the legacy script (intentional, flagged for review):
 * Only tumor/normal BAMs and GRIDSS evidence BAMs are supported. nodups,
   markdups, clipoverlap selection, ``.mut`` and ``.gtf`` tracks and the WGS
   mode are dropped. Omit ``--somatic-vcf``/``--germline-vcf`` to leave VCFs out.
-* Genome and reference directory are options instead of fixed ``hg19`` and
-  ``/nfs/PROBIO/for_igv``.
+* Genome and each reference track file (mappability, AR exons, blacklist,
+  simple repeats) are options instead of fixed ``hg19`` and files in
+  ``/nfs/PROBIO/for_igv``. An omitted reference file leaves its track out.
 * Missing input files fail; empty input files are skipped with a warning.
 * Paths are written as given (made absolute); symlinks are not followed.
 """
@@ -89,6 +90,16 @@ _VCF_TRACK = '<Track clazz="org.broad.igv.variant.VariantTrack" color="0,0,178" 
 
 _CAPTURE_BED_TRACK = '<Track clazz="org.broad.igv.track.FeatureTrack" color="0,0,178" colorScale="ContinuousColorScale;0.0;103.0;255,255,255;0,0,178" fontSize="10" id="{path}" name="{name}" visible="true"/>'  # noqa: E501
 
+_MAPPABILITY_TRACK = """<Track altColor="0,0,178" autoScale="false" clazz="org.broad.igv.track.DataSourceTrack" color="0,0,178" fontSize="10" id="{path}" name="{name}" renderer="BAR_CHART" visible="true" windowFunction="mean">
+            <DataRange baseline="0.0" drawBaseline="true" flipAxis="false" maximum="0.9424266" minimum="0.0" type="LINEAR"/>
+        </Track>"""  # noqa: E501
+
+_AR_EXONS_TRACK = '<Track altColor="0,0,178" clazz="org.broad.igv.track.FeatureTrack" color="0,0,178" colorScale="ContinuousColorScale;0.0;0.0;255,255,255;0,0,178" fontSize="10" id="{path}" name="{name}" visible="true"/>'  # noqa: E501
+
+_BLACKLIST_TRACK = '<Track altColor="0,0,178" clazz="org.broad.igv.track.FeatureTrack" color="0,0,178" colorScale="ContinuousColorScale;0.0;5.0;255,255,255;0,0,178" fontSize="10" id="{path}" name="{name}" visible="true"/>'  # noqa: E501
+
+_SIMPLE_REPEATS_TRACK = '<Track altColor="0,0,178" clazz="org.broad.igv.track.FeatureTrack" color="0,0,178" colorScale="ContinuousColorScale;0.0;1798.0;255,255,255;0,0,178" fontSize="10" id="{path}" name="{name}" visible="true"/>'  # noqa: E501
+
 
 class PathStyle(StrEnum):
     """How input file paths are written into the session."""
@@ -146,6 +157,35 @@ class SessionInputs:
     somatic_vcf: Path | None = None
     germline_vcf: Path | None = None
     targets: Path | None = None
+
+
+@dataclass(frozen=True)
+class ReferenceTracks:
+    """Reference annotation files shown in every session; ``None`` leaves a track out.
+
+    Field order is the order of their ``Resource`` entries in the session.
+
+    Attributes:
+        ar_exons: AR exon locations BED.
+        mappability: Mappability bigWig (e.g. ``wgEncodeCrgMapabilityAlign50mer.bigWig``).
+        blacklist: Blacklisted regions BED (e.g. ``consensusBlacklist.bed``).
+        simple_repeats: Simple repeats BED.
+    """
+
+    ar_exons: Path | None = None
+    mappability: Path | None = None
+    blacklist: Path | None = None
+    simple_repeats: Path | None = None
+
+
+# Track XML and fixed track name (``None`` uses the file name) per reference file;
+# each fills the template placeholder ``{<field>_track}``.
+_REFERENCE_TRACK_XML: dict[str, tuple[str, str | None]] = {
+    "ar_exons": (_AR_EXONS_TRACK, None),
+    "mappability": (_MAPPABILITY_TRACK, None),
+    "blacklist": (_BLACKLIST_TRACK, None),
+    "simple_repeats": (_SIMPLE_REPEATS_TRACK, "tb_simpleRepeat"),
+}
 
 
 @dataclass(frozen=True)
@@ -258,9 +298,16 @@ def _warn_missing_bam_indexes(inputs: SessionInputs) -> None:
             logger.warning("No .bai index next to %s; IGV cannot load it without one", bam)
 
 
-def _warn_missing_reference_dir(reference_dir: Path) -> None:
-    if not reference_dir.is_dir():
-        logger.warning("Reference directory %s does not exist on this host", reference_dir)
+def _warn_missing_references(references: ReferenceTracks) -> None:
+    # Sessions are often opened on another host, so a missing reference file only warns.
+    for f in fields(references):
+        path: Path | None = getattr(references, f.name)
+        if path is not None and not path.is_file():
+            logger.warning(
+                "Reference file for --%s does not exist on this host: %s",
+                f.name.replace("_", "-"),
+                path,
+            )
 
 
 # -- rendering --------------------------------------------------------------
@@ -312,6 +359,21 @@ def _add_track(
     )
 
 
+def _reference_tracks(parts: _SessionParts, references: ReferenceTracks) -> dict[str, str]:
+    """Add the given reference files' resources; return the track placeholder values."""
+    tracks: dict[str, str] = {}
+    for f in fields(references):
+        file: Path | None = getattr(references, f.name)
+        xml, name = _REFERENCE_TRACK_XML[f.name]
+        if file is None:
+            tracks[f"{f.name}_track"] = ""
+            continue
+        path = _attr(os.path.abspath(file))
+        parts.resources.append(_RESOURCE.format(path=path))
+        tracks[f"{f.name}_track"] = xml.format(path=path, name=_attr(name or file.name))
+    return tracks
+
+
 def render_session(
     template: str,
     layout: SessionLayout,
@@ -320,20 +382,21 @@ def render_session(
     outdir: Path,
     path_style: PathStyle,
     genome: str,
-    reference_dir: Path,
+    references: ReferenceTracks,
 ) -> str:
     """Fill a session template with the tracks of ``layout``.
 
     Args:
         template: Template text with ``{resources}``, ``{data_tracks}``,
-            ``{alignment_panels}``, ``{capture_bed_track}``, ``{genome}`` and
-            ``{reference_dir}`` placeholders.
+            ``{alignment_panels}``, ``{capture_bed_track}``, ``{genome}``,
+            ``{mappability_track}``, ``{ar_exons_track}``, ``{blacklist_track}`` and
+            ``{simple_repeats_track}`` placeholders.
         layout: Track order and alignment panel size.
         inputs: Input files; ``None`` roles are left out.
         outdir: Directory the session is written to (base for relative paths).
         path_style: Absolute or relative input paths.
         genome: IGV genome ID.
-        reference_dir: Directory holding the template's reference tracks.
+        references: Reference annotation files, always written as absolute paths.
 
     Raises:
         InputValidationError: If the template has unknown or malformed placeholders.
@@ -349,6 +412,7 @@ def render_session(
         path = _attr(format_path(inputs.targets, outdir, path_style))
         parts.resources.insert(0, _RESOURCE.format(path=path))
         capture_bed_track = _CAPTURE_BED_TRACK.format(path=path, name=_attr(inputs.targets.name))
+    reference_tracks = _reference_tracks(parts, references)
 
     try:
         return template.format(
@@ -357,7 +421,7 @@ def render_session(
             alignment_panels="\n    ".join(parts.alignment_panels),
             capture_bed_track=capture_bed_track,
             genome=_attr(genome),
-            reference_dir=_attr(os.path.abspath(reference_dir)),
+            **reference_tracks,
         )
     except (KeyError, IndexError, ValueError) as exc:
         raise InputValidationError(f"Session template has an invalid placeholder: {exc}") from exc
@@ -380,7 +444,7 @@ def write_session(
     inputs: SessionInputs,
     *,
     outdir: Path,
-    reference_dir: Path,
+    references: ReferenceTracks,
     genome: str,
     path_style: PathStyle,
     template: Path | None,
@@ -395,7 +459,7 @@ def write_session(
             raise InputValidationError("No input files given.")
         inputs = drop_empty_inputs(inputs)
         _warn_missing_bam_indexes(inputs)
-        _warn_missing_reference_dir(reference_dir)
+        _warn_missing_references(references)
         xml = render_session(
             _read_template(template, layout.template),
             layout,
@@ -403,7 +467,7 @@ def write_session(
             outdir=outdir,
             path_style=path_style,
             genome=genome,
-            reference_dir=reference_dir,
+            references=references,
         )
     except Vcf2CuratorError as exc:
         fail(exc)
@@ -431,9 +495,23 @@ igv_session_app = typer.Typer(
 
 # Options shared by both subcommands.
 OutdirOpt = Annotated[Path, typer.Option("--outdir", "-o", help="Directory for the session file.")]
-ReferenceDirOpt = Annotated[
-    Path,
-    typer.Option("--reference-dir", file_okay=False, help="Directory with the reference tracks."),
+
+
+def _reference_option(flag: str, help_text: str) -> Any:
+    # No existence check: the session may be opened on a host where these paths exist.
+    return typer.Option(flag, dir_okay=False, help=f"{help_text} Omit to leave the track out.")
+
+
+ArExonsOpt = Annotated[Path | None, _reference_option("--ar-exons", "AR exon locations BED.")]
+MappabilityOpt = Annotated[
+    Path | None,
+    _reference_option("--mappability", "Mappability bigWig (wgEncodeCrgMapabilityAlign50mer)."),
+]
+BlacklistOpt = Annotated[
+    Path | None, _reference_option("--blacklist", "Blacklisted regions BED (consensusBlacklist).")
+]
+SimpleRepeatsOpt = Annotated[
+    Path | None, _reference_option("--simple-repeats", "Simple repeats BED.")
 ]
 GenomeOpt = Annotated[str, typer.Option("--genome", help="IGV genome ID.")]
 TumorBamOpt = Annotated[Path | None, _file_option("--tumor-bam", "Tumor BAM.")]
@@ -465,8 +543,11 @@ DryRunOpt = Annotated[
 @igv_session_app.command("snvs")
 def snvs(
     outdir: OutdirOpt,
-    reference_dir: ReferenceDirOpt,
     genome: GenomeOpt = "hg19",
+    ar_exons: ArExonsOpt = None,
+    mappability: MappabilityOpt = None,
+    blacklist: BlacklistOpt = None,
+    simple_repeats: SimpleRepeatsOpt = None,
     tumor_bam: TumorBamOpt = None,
     normal_bam: NormalBamOpt = None,
     tumor_segments: TumorSegmentsOpt = None,
@@ -503,7 +584,12 @@ def snvs(
         SNV_LAYOUT,
         inputs,
         outdir=outdir,
-        reference_dir=reference_dir,
+        references=ReferenceTracks(
+            ar_exons=ar_exons,
+            mappability=mappability,
+            blacklist=blacklist,
+            simple_repeats=simple_repeats,
+        ),
         genome=genome,
         path_style=path_style,
         template=template,
@@ -514,8 +600,11 @@ def snvs(
 @igv_session_app.command("svs")
 def svs(
     outdir: OutdirOpt,
-    reference_dir: ReferenceDirOpt,
     genome: GenomeOpt = "hg19",
+    ar_exons: ArExonsOpt = None,
+    mappability: MappabilityOpt = None,
+    blacklist: BlacklistOpt = None,
+    simple_repeats: SimpleRepeatsOpt = None,
     tumor_bam: TumorBamOpt = None,
     normal_bam: NormalBamOpt = None,
     tumor_evidence_bam: Annotated[
@@ -554,7 +643,12 @@ def svs(
         SV_LAYOUT,
         inputs,
         outdir=outdir,
-        reference_dir=reference_dir,
+        references=ReferenceTracks(
+            ar_exons=ar_exons,
+            mappability=mappability,
+            blacklist=blacklist,
+            simple_repeats=simple_repeats,
+        ),
         genome=genome,
         path_style=path_style,
         template=template,

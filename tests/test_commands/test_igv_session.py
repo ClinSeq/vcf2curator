@@ -12,6 +12,7 @@ from vcf2curator.commands.igv_session import (
     SNV_LAYOUT,
     SV_LAYOUT,
     PathStyle,
+    ReferenceTracks,
     SessionInputs,
     SessionLayout,
     bam_color,
@@ -47,11 +48,20 @@ def inputs(tmp_path: Path) -> SessionInputs:
     )
 
 
+_REFERENCES = ReferenceTracks(
+    ar_exons=Path("/ref/igv/AR_exon_genomic_locations.bed"),
+    mappability=Path("/ref/igv/wgEncodeCrgMapabilityAlign50mer.bigWig"),
+    blacklist=Path("/ref/igv/consensusBlacklist.bed"),
+    simple_repeats=Path("/ref/igv/simple_repeats.bed"),
+)
+
+
 def _render(
     layout: SessionLayout,
     inputs: SessionInputs,
     outdir: Path,
     style: PathStyle = PathStyle.ABSOLUTE,
+    references: ReferenceTracks = _REFERENCES,
 ) -> ET.Element:
     template = files("vcf2curator.resources.igv").joinpath(layout.template).read_text()
     xml = render_session(
@@ -61,7 +71,7 @@ def _render(
         outdir=outdir,
         path_style=style,
         genome="hg38",
-        reference_dir=Path("/ref/igv"),
+        references=references,
     )
     return ET.fromstring(xml)
 
@@ -154,7 +164,61 @@ def test_invalid_template_placeholder(tmp_path: Path) -> None:
             outdir=tmp_path,
             path_style=PathStyle.ABSOLUTE,
             genome="hg19",
-            reference_dir=tmp_path,
+            references=ReferenceTracks(),
+        )
+
+
+def _feature_tracks(root: ET.Element) -> dict[str, str]:
+    panel = next(p for p in root.iter("Panel") if p.get("name") == "FeaturePanel")
+    return {t.attrib["id"]: t.attrib["name"] for t in panel.iter("Track")}
+
+
+@pytest.mark.parametrize("layout", [SNV_LAYOUT, SV_LAYOUT])
+def test_reference_tracks_come_from_the_given_files(layout: SessionLayout, tmp_path: Path) -> None:
+    references = ReferenceTracks(
+        ar_exons=Path("/a/ar.bed"),
+        mappability=Path("/b/map50.bigWig"),
+        blacklist=Path("/c/black.bed"),
+        simple_repeats=Path("/d/repeats.bed"),
+    )
+    root = _render(layout, SessionInputs(), tmp_path, references=references)
+    assert _resources(root)[:4] == [
+        "/a/ar.bed",
+        "/b/map50.bigWig",
+        "/c/black.bed",
+        "/d/repeats.bed",
+    ]
+    tracks = _feature_tracks(root)
+    assert tracks["/a/ar.bed"] == "ar.bed"
+    assert tracks["/b/map50.bigWig"] == "map50.bigWig"
+    assert tracks["/c/black.bed"] == "black.bed"
+    assert tracks["/d/repeats.bed"] == "tb_simpleRepeat"
+
+
+@pytest.mark.parametrize("layout", [SNV_LAYOUT, SV_LAYOUT])
+def test_omitted_reference_files_leave_their_tracks_out(
+    layout: SessionLayout, tmp_path: Path
+) -> None:
+    references = ReferenceTracks(blacklist=Path("/c/black.bed"))
+    root = _render(layout, SessionInputs(), tmp_path, references=references)
+    assert _resources(root)[0] == "/c/black.bed"
+    assert len([r for r in _resources(root) if r.startswith("/")]) == 1
+    assert set(_feature_tracks(root)) - {"Reference sequence", "hg38_genes"} == {
+        "/c/black.bed",
+        "https://s3.amazonaws.com/igv.org.genomes/hg38/ensGene.txt.gz",
+    }
+
+
+def test_reference_dir_placeholder_is_no_longer_filled(tmp_path: Path) -> None:
+    with pytest.raises(InputValidationError, match="placeholder"):
+        render_session(
+            '<Resource path="{reference_dir}/x.bed"/>',
+            SNV_LAYOUT,
+            SessionInputs(),
+            outdir=tmp_path,
+            path_style=PathStyle.ABSOLUTE,
+            genome="hg19",
+            references=_REFERENCES,
         )
 
 
