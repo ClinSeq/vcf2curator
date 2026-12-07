@@ -212,3 +212,82 @@ def test_mistyped_used_field_raises_clean_error(fixtures_dir: Path, tmp_path: Pa
 )
 def test_rs_ids_keeps_only_dbsnp_identifiers(value: str | None, sep: str, expected: str) -> None:
     assert rs_ids(value, sep) == expected
+
+
+# -- with a Dictionary release ---------------------------------------------------
+
+_CSQ_FORMAT = (
+    "Allele|Consequence|IMPACT|SYMBOL|Gene|Feature|HGVSc|HGVSp|Amino_acids|Protein_position"
+    "|CANONICAL|CLIN_SIG|Existing_variation|gnomADe_AF|gnomADg_AF|BrcaEx_ClinicalSignificance"
+)
+
+
+def _vcf(path: Path, samples: list[str], records: list[str]) -> Path:
+    header = [
+        "##fileformat=VCFv4.2",
+        f'##INFO=<ID=CSQ,Number=.,Type=String,Description="VEP. Format: {_CSQ_FORMAT}">',
+        '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">',
+        '##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">',
+        "##contig=<ID=1>",
+        "#" + "\t".join(["CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT"]),
+    ]
+    header[-1] += "\t" + "\t".join(samples)
+    path.write_text("\n".join(header + records) + "\n")
+    return path
+
+
+def _record(pos: int, ref: str, alt: str, csq: str, genotypes: str) -> str:
+    return f"1\t{pos}\t.\t{ref}\t{alt}\t.\tPASS\tCSQ={alt}|{csq}\tDP:AD\t{genotypes}"
+
+
+def test_somatic_with_dictionary(tmp_path: Path, made_up_small_release: Path) -> None:
+    from vcf2curator.dictionary import read_release
+
+    records = [
+        _record(
+            1050, "C", "T",
+            "missense_variant|MODERATE|GENEA|G1|TXA.1|TXA.1:c.1799T>A|ENSPA.1:p.Val600Glu"
+            "|V/E|600/766|YES|||||", "60:60,0\t100:80,20",
+        ),
+        _record(500, "C", "T", "upstream_gene_variant|MODIFIER|GENEA|G1|TXA.1|||||YES|||||",
+                "60:60,0\t100:80,20"),
+        _record(1060, "G", "A", "synonymous_variant|LOW|GENEA|G1|TXA.1|||||YES|||||",
+                "60:60,0\t100:80,20"),
+    ]  # fmt: skip
+    vcf = _vcf(tmp_path / "s.vcf", ["N", "T"], records)
+    parser = SnvParser(
+        vcftype=VcfType.SOMATIC,
+        tumor_name="T",
+        normal_name="N",
+        dictionary=read_release(made_up_small_release),
+    )
+    rows = {r["START"] + 1: r for r in parser.parse(vcf)}
+    assert sorted(rows) == [500, 1050]
+    assert (rows[1050]["HOTSPOT"], rows[1050]["ASSESSMENT"], rows[1050]["CURATE"]) == (
+        "Hotspot",
+        "HOTSPOT",
+        "GENEA V600E",
+    )
+    assert rows[500]["CURATE"] == "GENEA promoter hotspot"
+    assert all(r["CGC_ANN"] == "" for r in rows.values())
+
+
+def test_without_dictionary_assessment_is_empty(fixtures_dir: Path) -> None:
+    rows = list(_somatic_parser(fixtures_dir).parse(fixtures_dir / "somatic.vcf"))
+    assert [r["ASSESSMENT"] for r in rows] == [""]
+
+
+def test_whole_genome_germline_gene_gate_from_dictionary(
+    tmp_path: Path, made_up_small_release: Path
+) -> None:
+    from vcf2curator.dictionary import read_release
+
+    records = [
+        _record(2050, "C", "T", "stop_gained|HIGH|GENEA|G1|TXA.1|||||YES|||||", "30:15,15"),
+        _record(9000, "C", "T", "stop_gained|HIGH|OTHER|G2|TXO.1|||||YES|||||", "30:15,15"),
+    ]
+    vcf = _vcf(tmp_path / "g.vcf", ["N"], records)
+    release = read_release(made_up_small_release)
+    rows = list(SnvParser(vcftype=VcfType.GERMLINE, wgs=True, dictionary=release).parse(vcf))
+    assert [(r["GENE"], r["ASSESSMENT"]) for r in rows] == [("GENEA", "HOTSPOT")]
+    assert list(SnvParser(vcftype=VcfType.GERMLINE, wgs=True).parse(vcf)) == []

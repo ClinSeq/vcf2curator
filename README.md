@@ -149,8 +149,23 @@ Annotation resources (`--hotspot-snv`, `--hotspot-indel`, `--curation-ann`)
 default to the bundled reference set; pass a path to override. `--cgc` is optional.
 See [Bundled reference files](#bundled-reference-files).
 
-- No `OncoKB` or `NUM_TOOLS` columns.
+- No `OncoKB` or `NUM_TOOLS` columns; `ASSESSMENT` is the last column.
 - `RSID` keeps only dbSNP `rs` identifiers.
+- **Dictionary** (optional): `--dictionary` (a Dictionary release directory) and
+  `--build` (`hg19` default). Every record is matched to the release's small-variant
+  and loss-of-function items; the hotspot tables, the curation table, `--cgc` and the
+  built-in non-coding hotspot loci are then not read.
+  - `HOTSPOT`: `Hotspot` for an exact match (protein change, nucleotide allele),
+    `Warmspot` for a rule match (residue, codon range, splice window, exon with
+    consequence, consequence class); never from a loss-of-function item or a
+    pharmacogenomic gene.
+  - `ASSESSMENT`: `HOTSPOT` when `HOTSPOT` is set, else `HIGH` when a
+    loss-of-function item matched, else empty.
+  - `CURATE`: `<gene> <label>` per matched item and `<gene> loss of function`,
+    joined by `,`.
+  - `CGC_ANN` is empty. A somatic record is kept when the filters below keep it or
+    any item matched; whole-genome germline needs a release gene instead of a
+    Cancer Gene Census gene.
 - Unused FORMAT/INFO header definitions are relaxed in memory to
   `Number=.,Type=String`; the file is not modified.
 - Never relaxed: FORMAT `GT`, `DP`, `AD`, `AF`, `VAF`, `DP4`; INFO `CSQ`.
@@ -250,6 +265,28 @@ touching a contig outside 1–22/X/Y (with or without `chr`) are skipped.
 | `--germline-min-support` | `40` | germline: min supporting reads for CURATOR=YES |
 | `--same-start-fraction` | `0.6` | SAME_START_READS: max share of reads at one position |
 | `--min-distinct-reads` | `3` | SAME_START_READS: min distinct read positions |
+
+### `cnvs` — Jumble segment table → Curator table
+
+```bash
+vcf2curator cnvs -i sample.cns -o sample_ann.cns --dictionary /path/to/release --build hg19
+```
+
+- Every column and value of the `.cns` is written back unchanged, `gene` included;
+  only `curate` is filled (replaced in place when present, appended last otherwise).
+  The table needs `chromosome`, `start`, `end` and `log2`.
+- Without `--dictionary`, `curate` lists `--curation-ann` comments for the genes in
+  the `gene` column, matched on `--project` (default `PANCANCER`) and `--vcftype`.
+- With `--dictionary`, `curate` lists the genes a curator may review on the segment;
+  it is not a call. Above log2 0, the amplification candidates: genes with an
+  amplification item whose exons the segment overlaps, and amplification regions by
+  name (spaces as `_`). Below log2 0, the homozygous-deletion candidates: genes with a
+  homozygous-deletion or
+  loss-of-function item whose transcript's exons the segment overlaps, and
+  intragenic-deletion items any of whose named exons it overlaps, as `EGFR(ex2-7)`.
+  Entries are in genomic order, separated by spaces, e.g. `KRAS`, `CDKN2A CDKN2B`.
+  Provisional bounds (`vcf2curator/dictionary/provisional.py`):
+  no list on a segment longer than 20 Mb (log2 above 0) or 10 Mb (below 0).
 
 ### `igv-session` — input files → IGV session XML
 

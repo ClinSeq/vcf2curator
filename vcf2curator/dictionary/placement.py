@@ -111,6 +111,19 @@ class _Index:
             i -= 1
         return sorted(hits, key=lambda r: r.order)
 
+    def overlapping(self, chrom: str, lo: int, hi: int) -> list[_Row]:
+        """Rows whose interval overlaps ``lo``..``hi`` (inclusive), in table order."""
+        rows = self.rows.get(chrom)
+        if not rows:
+            return []
+        hits = []
+        i = bisect_right(self.starts[chrom], hi) - 1
+        while i >= 0 and self.max_end[chrom][i] >= lo:
+            if rows[i].end >= lo:
+                hits.append(rows[i])
+            i -= 1
+        return sorted(hits, key=lambda r: r.order)
+
 
 @dataclass(frozen=True)
 class GeneSpan:
