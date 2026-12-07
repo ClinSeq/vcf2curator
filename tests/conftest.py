@@ -208,6 +208,27 @@ def made_up_partners(tmp_path: Path) -> Path:
     return d
 
 
+@pytest.fixture
+def made_up_release_with_partners(made_up_release: Path, made_up_partners: Path) -> Path:
+    """The made-up release carrying the partner gene tables, listed in its manifest."""
+    import shutil
+
+    manifest = made_up_release / "thin_manifest.tsv"
+    lines = manifest.read_text().splitlines()
+    for src in sorted(made_up_partners.iterdir()):
+        shutil.copy(src, made_up_release / src.name)
+    partner_manifest = made_up_release / "MANIFEST.tsv"
+    rows = partner_manifest.read_text().splitlines()
+    partner_manifest.write_text(
+        "\n".join([rows[0], "version\tpartners_v1\t\t\t", *rows[1:]]) + "\n"
+    )
+    for src in sorted(made_up_partners.iterdir()):
+        path = made_up_release / src.name
+        lines.append(f"{src.name}\t{_sha256(path)}\t0\t9999-01-01a")
+    manifest.write_text("\n".join(lines) + "\n")
+    return made_up_release
+
+
 # -- made-up release for copy-number matching ----------------------------------
 #
 # GENEA (four exons, transcript TXA / NM_A) and GENEB (four exons, TXB / NM_B) on
