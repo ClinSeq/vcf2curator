@@ -12,7 +12,11 @@ example clipoverlap BAMs for SNVs and nodups BAMs for SVs).
 ```bash
 vcf2curator igv-session snvs \
     --outdir results/P-0001/igv \
-    --reference-dir /nfs/PROBIO/for_igv --genome hg19 \
+    --genome hg19 \
+    --ar-exons /nfs/PROBIO/for_igv/AR_exon_genomic_locations.bed \
+    --mappability /nfs/PROBIO/for_igv/wgEncodeCrgMapabilityAlign50mer.bigWig \
+    --blacklist /nfs/PROBIO/for_igv/consensusBlacklist.bed \
+    --simple-repeats /nfs/PROBIO/for_igv/simple_repeats.bed \
     --tumor-bam tumor_clipoverlap.bam --normal-bam normal_clipoverlap.bam \
     --tumor-segments tumor_segments.bedGraph --tumor-bins tumor_bins.bedGraph \
     --somatic-vcf somatic.vep.vcf --germline-vcf germline.vep.vcf \
@@ -20,7 +24,11 @@ vcf2curator igv-session snvs \
 
 vcf2curator igv-session svs \
     --outdir results/P-0001/igv \
-    --reference-dir /nfs/PROBIO/for_igv --genome hg19 \
+    --genome hg19 \
+    --ar-exons /nfs/PROBIO/for_igv/AR_exon_genomic_locations.bed \
+    --mappability /nfs/PROBIO/for_igv/wgEncodeCrgMapabilityAlign50mer.bigWig \
+    --blacklist /nfs/PROBIO/for_igv/consensusBlacklist.bed \
+    --simple-repeats /nfs/PROBIO/for_igv/simple_repeats.bed \
     --tumor-bam tumor_nodups.bam --normal-bam normal_nodups.bam \
     --tumor-evidence-bam tumor.evidence.bam --normal-evidence-bam normal.evidence.bam \
     --tumor-segments tumor_segments.bedGraph --tumor-bins tumor_bins.bedGraph \
@@ -50,14 +58,29 @@ Every track input is optional, but at least one is required.
 - BAM tracks are coloured by SV type when the file name matches
   `-(N|CFDNA|T)-...(DEL|DUP|INV|TRA).bam`, and grey otherwise.
 
-## Templates and reference tracks
+## Reference tracks
 
-`--genome` (default `hg19`) and `--reference-dir` fill the bundled session
-templates in `vcf2curator/resources/igv/`. The reference directory holds the
-reference tracks: blacklist, mappability, simple repeats and AR exons.
+Each reference track is its own option, and each is optional: an omitted file
+leaves its track out of the session.
 
-Use `--template` to supply your own template. It uses the same `{placeholders}`
-as the bundled ones.
+| Option | File |
+|---|---|
+| `--ar-exons` | AR exon locations (BED). |
+| `--mappability` | Mappability bigWig, e.g. `wgEncodeCrgMapabilityAlign50mer.bigWig`. |
+| `--blacklist` | Blacklisted regions (BED), e.g. `consensusBlacklist.bed`. |
+| `--simple-repeats` | Simple repeats (BED). |
+
+The session is often opened on another host, so a reference file that does not
+exist here only logs a warning. Reference files do not count towards the
+required track inputs.
+
+## Templates
+
+`--genome` (default `hg19`) and the reference tracks fill the bundled session
+templates in `vcf2curator/resources/igv/`. Use `--template` to supply your own
+template. It uses the same `{placeholders}` as the bundled ones, including
+`{ar_exons_track}`, `{mappability_track}`, `{blacklist_track}` and
+`{simple_repeats_track}`; `{reference_dir}` is no longer filled.
 
 ## Paths
 
@@ -75,8 +98,8 @@ To fix paths in sessions that are already written, use
 | Option | Required | Default | Description |
 |---|---|---|---|
 | `--outdir`, `-o` | yes | | Directory for the session file (created if missing). |
-| `--reference-dir` | yes | | Directory with the reference tracks. |
 | `--genome` | | `hg19` | IGV genome ID. |
+| `--ar-exons`, `--mappability`, `--blacklist`, `--simple-repeats` | | | Reference track files; see [Reference tracks](#reference-tracks). |
 | `--path-style` | | `absolute` | `absolute`, or `relative` to `--outdir`. |
 | `--template` | | bundled | Override the session template. |
 | `--dry-run` | | off | Check inputs without writing the session. |

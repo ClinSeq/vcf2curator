@@ -9,7 +9,7 @@ vcf2curator svs \
     --input  sample.gridss.vcf \
     --output sample.svs.somatic.tsv \
     --vcftype somatic \
-    --sdid P-0001-T-01 --project PROJ \
+    --sdid P-0001-T-01 --cancer-type SARC \
     --targets capture_targets.bed \
     --bam tumor.bam --evidence-bam sample.sv.evidence.bam
 ```
@@ -18,7 +18,7 @@ vcf2curator svs \
 ```bash
 # Whole-genome data
 vcf2curator svs -i sample.gridss.vcf -o sample.svs.tsv \
-    --vcftype somatic --sdid P-0001-T-01 --project PROJ \
+    --vcftype somatic --sdid P-0001-T-01 --cancer-type SARC \
     --wgs --cgc cancer_gene_census.tsv
 ```
 -->
@@ -40,7 +40,7 @@ vcf2curator svs -i sample.gridss.vcf -o sample.svs.tsv \
 |---|---|
 | `GENE_A`, `GENE_B` | `--genes`, a BED file with the gene symbol in column 4 (bundled default). |
 | `CGC_ANN` | `--cgc` (not bundled; empty without it). |
-| `CURATE` | `--curation-ann`, matched on `--project` and `--vcftype` (bundled default). |
+| `CURATE` | `--curation-ann`, matched on `--cancer-type` (default `PANCANCER`) and `--vcftype` (bundled default). |
 
 ### Dictionary placement
 
@@ -153,12 +153,12 @@ to a sorted, indexed BAM for review in IGV.
 | `--output`, `-o` | yes | | Destination Curator TSV. |
 | `--vcftype` | yes | | `somatic` or `germline`. |
 | `--sdid` | yes | | Sample ID written to the `SDID` column. |
-| `--project` | yes | | Project prefix used for curation lookups. |
 | `--targets` | yes | | Capture targets BED (panel data). |
 | `--genes` | | bundled | Genes BED (chrom, start, end, symbol). |
 | `--exons` | | bundled | Exons BED. |
 | `--cgc` | | | Cancer Gene Census TSV. |
 | `--curation-ann` | | bundled | Curation annotation CSV. |
+| `--cancer-type` | | `PANCANCER` | Cancer type matched against the curation table's `prefix` column. |
 | `--bam` | | | BAM the SVs were called from; enables SAME_START_READS. |
 | `--evidence-bam` | | | Write supporting reads to this BAM (needs `--bam`). |
 | `--same-start-fraction` | | `0.6` | SAME_START_READS: maximum share at one start. |

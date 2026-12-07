@@ -71,6 +71,10 @@ The defaults reproduce the behaviour of the legacy scripts.
 | `--curation-ann` | bundled `curation_table_v4_20260227.csv` | `CURATE` |
 | `--cgc` | none (not bundled) | `CGC_ANN`, left empty without it |
 
+`CURATE` takes the `--curation-ann` comments matched on `--cancer-type`
+(default `PANCANCER`) and `--vcftype`. The cancer type is never taken from the
+input file name.
+
 See [Bundled reference files](../reference/reference-files.md) for how these
 files are versioned and updated.
 
@@ -145,6 +149,7 @@ Without `--dictionary`, the output is the same as before, with an empty
 | `--hotspot-snv` | | Cancer hotspot SNV CSV. |
 | `--hotspot-indel` | | Cancer hotspot indel CSV. |
 | `--curation-ann` | | Curation annotation CSV. |
+| `--cancer-type` | | Cancer type matched against the curation table's `prefix` column (default `PANCANCER`). |
 | `--impact` | | Actionable IMPACT values (repeatable). |
 | `--keep-filter` | | FILTER values to keep (repeatable). |
 | `--include-splice` / `--no-include-splice` | | Keep splice-region variants. |

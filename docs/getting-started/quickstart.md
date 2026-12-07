@@ -42,7 +42,7 @@ vcf2curator svs \
     --input  P-0001.gridss.vcf \
     --output P-0001.svs.somatic.tsv \
     --vcftype somatic \
-    --sdid P-0001-T-01 --project PROJ \
+    --sdid P-0001-T-01 --cancer-type SARC \
     --targets capture_targets.bed \
     --bam tumor.bam --evidence-bam P-0001.sv.evidence.bam
 ```
@@ -76,7 +76,9 @@ vcf2curator qc --output P-0001.qc.tsv \
 
 ```bash
 vcf2curator igv-session snvs --outdir igv \
-    --reference-dir /path/to/igv_reference --genome hg19 \
+    --genome hg19 \
+    --mappability /path/to/igv_reference/wgEncodeCrgMapabilityAlign50mer.bigWig \
+    --blacklist /path/to/igv_reference/consensusBlacklist.bed \
     --tumor-bam tumor.bam --normal-bam normal.bam \
     --somatic-vcf P-0001.somatic.vep.vcf --targets capture_targets.bed
 

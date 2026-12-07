@@ -11,7 +11,7 @@ vcf2curator cnvs -i sample.cns -o sample_ann.cns \
     --dictionary /path/to/release --build hg19
 
 # Without: curation table comments for the genes in the gene column
-vcf2curator cnvs -i sample.cns -o sample_ann.cns --project PROJ
+vcf2curator cnvs -i sample.cns -o sample_ann.cns --cancer-type SARC
 ```
 
 ## Input
@@ -50,8 +50,8 @@ code `3`.
 === "Without `--dictionary`"
 
     `curate` lists the curation table's comments (`--curation-ann`) for the
-    genes in the segment's `gene` column, matched on `--project` and
-    `--vcftype`. This is the same as the pipelines' `annotate_cnvs.py`.
+    genes in the segment's `gene` column, matched on `--cancer-type` (default
+    `PANCANCER`) and `--vcftype`. This is the same as the pipelines' `annotate_cnvs.py`.
 
 ## Options
 
@@ -62,6 +62,6 @@ code `3`.
 | `--dictionary` | | | Dictionary release directory. |
 | `--build` | | `hg19` | Genome build of the segments for `--dictionary`: `hg19` or `hg38`. |
 | `--curation-ann` | | bundled | Curation annotation CSV (without `--dictionary`). |
-| `--project` | | `PANCANCER` | Project prefix used for curation lookups. |
+| `--cancer-type` | | `PANCANCER` | Cancer type matched against the curation table's `prefix` column. |
 | `--vcftype` | | `somatic` | Segment set type, for curation lookups. |
 | `--dry-run` | | off | Parse and report counts without writing output. |
