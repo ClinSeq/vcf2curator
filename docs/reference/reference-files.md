@@ -15,7 +15,8 @@ Not bundled, so pass them per run:
 
 - `--cgc`, the Cancer Gene Census TSV (`snvs`, `svs`);
 - `--targets`, the capture BED (`svs`, `igv-session`);
-- `--dictionary` (`snvs`, `svs`, `cnvs`) and `--partner-models` (`svs`).
+- `--dictionary` (`snvs`, `svs`, `cnvs`), a Dictionary release directory, which
+  can also carry the partner gene tables for `svs`.
 
 With `--dictionary`, `snvs` does not read the hotspot tables or the curation
 table, and `svs` and `cnvs` do not read the curation table.

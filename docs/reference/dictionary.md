@@ -28,10 +28,19 @@ stops with exit code `4`.
 
 ### Partner gene tables
 
-[`svs --partner-models`](../commands/svs.md#dictionary-placement) takes a
-second directory, used to place breakends in protein-coding genes outside the
-release. It has a `MANIFEST.tsv` (columns `kind`, `name`, `sha256`) and gzipped
-gene and exon tables for each build, and is checked the same way.
+A release can also carry the partner gene tables, which
+[`svs`](../commands/svs.md#dictionary-placement) uses to place breakends in
+protein-coding genes outside the release's own genes. They sit in the release
+directory:
+
+- `MANIFEST.tsv`, with the columns `kind`, `name` and `sha256`: one `file` row
+  per table and an optional `version` row;
+- `partner_genes_hg19.tsv.gz`, `partner_exons_hg19.tsv.gz`,
+  `partner_genes_hg38.tsv.gz` and `partner_exons_hg38.tsv.gz`.
+
+They are read whenever `MANIFEST.tsv` is present, and are checked the same
+way. Without them, `svs` places breakends on the release's genes only and logs
+one warning.
 
 ## Provisional thresholds
 

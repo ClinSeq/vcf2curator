@@ -48,11 +48,13 @@ With `--dictionary` (a Dictionary release directory), `GENE_A` and `GENE_B`
 name the exon or intron of each gene that holds the breakend, for example
 `GENEA int3`. Several genes are joined by `/`.
 
-- `--partner-models` (needs `--dictionary`) also places breakends in
-  protein-coding genes outside the release.
+- A release that carries the
+  [partner gene tables](../reference/dictionary.md#partner-gene-tables) also
+  places breakends in protein-coding genes outside its own genes. Without them,
+  breakends are placed on the release's genes only, with one warning.
 - `--build` (`hg19` default, or `hg38`) selects the genome build.
 - A breakend in no such gene keeps its `--genes` name.
-- Both directories are checked against their manifests.
+- The release is checked against its manifests.
 
 ### Dictionary matching
 
@@ -163,8 +165,7 @@ to a sorted, indexed BAM for review in IGV.
 | `--min-distinct-reads` | | `3` | SAME_START_READS: minimum distinct starts. |
 | `--germline-min-support` | | `40` | Germline: minimum supporting reads for CURATOR. |
 | `--target-padding` | | `150` | Bases around targets that count as on target. |
-| `--dictionary` | | | Dictionary release directory. |
-| `--partner-models` | | | Partner gene tables (needs `--dictionary`). |
+| `--dictionary` | | | Dictionary release directory, with or without partner gene tables. |
 | `--build` | | `hg19` | Genome build of the VCF: `hg19` or `hg38`. |
 | `--dry-run` | | off | Parse and report counts without writing output. |
 
