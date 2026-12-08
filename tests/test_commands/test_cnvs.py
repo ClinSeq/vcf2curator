@@ -63,3 +63,17 @@ def test_a_table_without_log2_is_refused(tmp_path: Path) -> None:
     code, text = _run(tmp_path, "chromosome\tstart\tend\tgene\n1\t1\t2\tX\n")
     assert code == 3
     assert text == ""
+
+
+def test_cancer_type_selects_the_curation_rows(tmp_path: Path) -> None:
+    curation = tmp_path / "curation.csv"
+    curation.write_text(
+        "prefix,gene,type,comment\nPANCANCER,GENEA,somatic,pan\nSARC,GENEA,somatic,sarc\n"
+    )
+    code, text = _run(tmp_path, _CNS, "--curation-ann", str(curation), "--cancer-type", "SARC")
+    assert code == 0
+    assert [line.split("\t")[-1] for line in text.splitlines()[1:]] == [
+        "GENEA sarc",
+        "GENEA sarc",
+        "",
+    ]

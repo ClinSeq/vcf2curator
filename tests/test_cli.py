@@ -127,7 +127,7 @@ def _svs_args(fixtures_dir: Path, out: Path, *extra: str) -> list[str]:
         "somatic",
         "--sdid",
         "P-0001-T-01",
-        "--project",
+        "--cancer-type",
         "PROJ",
         "--genes",
         str(fixtures_dir / "sv_genes.bed"),
@@ -161,6 +161,32 @@ def test_svs_end_to_end_with_evidence_bam(fixtures_dir: Path, sv_bam: Path, tmp_
     assert len(lines) == 1 + 5  # the DUP event fails SAME_START_READS
     assert evidence.exists()
     assert Path(str(evidence) + ".bai").exists()
+
+
+@pytest.mark.parametrize(
+    ("cancer_type", "expected"), [(None, set()), ("PROJ", {"BRCA1 check LOH"})]
+)
+def test_svs_curate_is_matched_on_cancer_type(
+    fixtures_dir: Path, tmp_path: Path, cancer_type: str | None, expected: set[str]
+) -> None:
+    out = tmp_path / "out.sv.tsv"
+    args = _svs_args(
+        fixtures_dir,
+        out,
+        "--targets",
+        str(fixtures_dir / "sv_targets.bed"),
+        "--curation-ann",
+        str(fixtures_dir / "sv_curation.csv"),
+    )
+    i = args.index("--cancer-type")
+    del args[i : i + 2]  # the default, PANCANCER, has no row in the fixture table
+    if cancer_type is not None:
+        args += ["--cancer-type", cancer_type]
+    assert runner.invoke(app, args).exit_code == 0
+    lines = out.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    curate = {dict(zip(header, line.split("\t"), strict=True))["CURATE"] for line in lines[1:]}
+    assert curate - {""} == expected
 
 
 def test_svs_uses_bundled_references_by_default(fixtures_dir: Path, tmp_path: Path) -> None:
@@ -207,8 +233,8 @@ def _igv_inputs(tmp_path: Path) -> list[str]:
     empty = tmp_path / "bins.bedGraph"
     empty.write_text("")
     return [
-        "--reference-dir",
-        str(tmp_path),
+        "--blacklist",
+        str(tmp_path / "consensusBlacklist.bed"),
         "--tumor-bam",
         str(bam),
         "--somatic-vcf",
@@ -227,6 +253,9 @@ def test_igv_session_snvs_then_relocate(tmp_path: Path) -> None:
     assert str(tmp_path / "P-1-T-01.bam") in snv.read_text()
     assert "somatic.vcf" in snv.read_text()
     assert "bins.bedGraph" not in snv.read_text()  # empty input skipped
+    # A reference file need not exist here; its path is written as given.
+    assert f'<Resource path="{tmp_path}/consensusBlacklist.bed"/>' in snv.read_text()
+    assert "--reference-dir" not in runner.invoke(app, ["igv-session", "snvs", "--help"]).output
     assert not (outdir / "igv_session_sv.xml").exists()
 
     result = runner.invoke(app, ["igv-relocate", str(snv), "--replace", f"{tmp_path}=/mnt/moved"])
@@ -239,7 +268,7 @@ def test_igv_session_svs_takes_its_own_bams(tmp_path: Path) -> None:
     outdir = tmp_path / "igv"
     evidence = tmp_path / "P-1-T-01.evidence.bam"
     evidence.write_text("x")
-    reference_and_bam = _igv_inputs(tmp_path)[:4]  # --reference-dir and --tumor-bam
+    reference_and_bam = _igv_inputs(tmp_path)[:4]  # --blacklist and --tumor-bam
     args = ["igv-session", "svs", "--outdir", str(outdir), *reference_and_bam]
     result = runner.invoke(app, [*args, "--tumor-evidence-bam", str(evidence)])
     assert result.exit_code == 0, result.output
@@ -258,7 +287,7 @@ def test_igv_session_rejects_other_sessions_options(
     other = tmp_path / "other"
     other.write_text("x")
     args = ["igv-session", subcommand, "--outdir", str(tmp_path / "out")]
-    args += ["--reference-dir", str(tmp_path), option, str(other)]
+    args += ["--blacklist", str(tmp_path / "b.bed"), option, str(other)]
     result = runner.invoke(app, args)
     assert result.exit_code == 2
 
@@ -266,7 +295,7 @@ def test_igv_session_rejects_other_sessions_options(
 @pytest.mark.parametrize("subcommand", ["snvs", "svs"])
 def test_igv_session_dry_run_writes_nothing(tmp_path: Path, subcommand: str) -> None:
     outdir = tmp_path / "out"
-    inputs = _igv_inputs(tmp_path)[:4]  # --reference-dir and --tumor-bam
+    inputs = _igv_inputs(tmp_path)[:4]  # --blacklist and --tumor-bam
     args = ["igv-session", subcommand, "--outdir", str(outdir), "--dry-run", *inputs]
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
@@ -276,7 +305,8 @@ def test_igv_session_dry_run_writes_nothing(tmp_path: Path, subcommand: str) -> 
 @pytest.mark.parametrize("subcommand", ["snvs", "svs"])
 def test_igv_session_without_inputs_fails(tmp_path: Path, subcommand: str) -> None:
     args = ["igv-session", subcommand, "--outdir", str(tmp_path / "out")]
-    result = runner.invoke(app, [*args, "--reference-dir", str(tmp_path)])
+    # Reference files alone are not inputs.
+    result = runner.invoke(app, [*args, "--blacklist", str(tmp_path / "b.bed")])
     assert result.exit_code == 3
 
 
@@ -428,7 +458,7 @@ def _svs_dictionary_rows(tmp_path: Path, release: Path) -> list[dict[str, str]]:
         "somatic",
         "--sdid",
         "S",
-        "--project",
+        "--cancer-type",
         "PROJ",
         "--wgs",
         "--exons",
@@ -498,7 +528,7 @@ def test_svs_with_dictionary_curator_needs_a_dictionary_gene(
         "somatic",
         "--sdid",
         "S",
-        "--project",
+        "--cancer-type",
         "PROJ",
         "--wgs",
         "--dictionary",
@@ -529,7 +559,7 @@ def test_svs_with_dictionary_panel_curator_needs_the_footprint(
         "somatic",
         "--sdid",
         "S",
-        "--project",
+        "--cancer-type",
         "PROJ",
         "--targets",
         str(targets),

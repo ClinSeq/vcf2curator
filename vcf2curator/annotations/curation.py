@@ -42,7 +42,7 @@ def annotate_curate_tag(
 
     Args:
         curation: The loaded curation DataFrame.
-        prefix: Project prefix (derived from the input filename).
+        prefix: Cancer type, matched against the table's ``prefix`` column.
         gene: Gene symbol.
         vartype: ``"somatic"`` or ``"germline"``.
 

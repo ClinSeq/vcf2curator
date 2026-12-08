@@ -40,7 +40,7 @@ def _rows(fixtures_dir: Path, vcf: str, vcftype: VcfType, *, panel: bool) -> lis
         _annotations(fixtures_dir, panel=panel),
         vcftype=vcftype,
         sdid="P-0001-T-01",
-        project="PROJ",
+        cancer_type="PROJ",
         filters=SvFilterConfig(),
     )
     return [dict(r) for r in rows]
@@ -171,13 +171,23 @@ def test_dictionary_names_exon_or_intron_of_each_breakend(
     plain = {
         r["SVTYPE"]: dict(r)
         for r in build_rows(
-            events, annotations, vcftype=VcfType.SOMATIC, sdid="S", project="PROJ", filters=filters
+            events,
+            annotations,
+            vcftype=VcfType.SOMATIC,
+            sdid="S",
+            cancer_type="PROJ",
+            filters=filters,
         )
     }
     placed = {
         r["SVTYPE"]: dict(r)
         for r in build_rows(
-            events, with_placer, vcftype=VcfType.SOMATIC, sdid="S", project="PROJ", filters=filters
+            events,
+            with_placer,
+            vcftype=VcfType.SOMATIC,
+            sdid="S",
+            cancer_type="PROJ",
+            filters=filters,
         )
     }
     assert placed["DEL"]["GENE_A"] == "GENEA ex1"
