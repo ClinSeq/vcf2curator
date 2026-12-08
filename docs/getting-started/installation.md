@@ -13,25 +13,27 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 === "Standalone command (recommended)"
 
-    Installs `vcf2curator` as an executable on your `PATH`, so it runs like any
-    other command:
+    Installs a [released version](https://github.com/ClinSeq/vcf2curator/releases)
+    of `vcf2curator` as an executable on your `PATH`, so it runs like any other
+    command:
 
     ```bash
-    git clone https://github.com/ClinSeq/vcf2curator.git
-    cd vcf2curator
-    uv tool install .
+    uv tool install git+https://github.com/ClinSeq/vcf2curator@v0.1.0
     ```
 
-    The executable goes to `~/.local/bin/vcf2curator`. If the command is not
-    found, make sure `~/.local/bin` is on your `PATH`. The uv installer adds it
-    to your shell profile, so open a new shell or run `source ~/.profile`.
+    Replace `v0.1.0` with the release you want. The executable goes to
+    `~/.local/bin/vcf2curator`. If the command is not found, make sure
+    `~/.local/bin` is on your `PATH`. The uv installer adds it to your shell
+    profile, so open a new shell or run `source ~/.profile`.
 
-    To update or remove it later:
+    To change version or remove it later:
 
     ```bash
-    uv tool install . --reinstall   # after pulling a new version
+    uv tool install git+https://github.com/ClinSeq/vcf2curator@v0.2.0 --reinstall
     uv tool uninstall vcf2curator
     ```
+
+    To install from a local clone instead, run `uv tool install .` in it.
 
 === "Project environment (no install)"
 
@@ -48,11 +50,14 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 === "Docker"
 
     The repository's `Dockerfile` builds an image with vcf2curator and a
-    headless IGV (for [`igv-snapshots`](../commands/igv-snapshots.md)):
+    headless IGV (for [`igv-snapshots`](../commands/igv-snapshots.md)). Build
+    it from a release tag so the image matches a released version:
 
     ```bash
-    docker build -t vcf2curator .
-    docker run --rm -v "$PWD:/data" -w /data vcf2curator \
+    git clone --branch v0.1.0 https://github.com/ClinSeq/vcf2curator.git
+    cd vcf2curator
+    docker build -t vcf2curator:0.1.0 .
+    docker run --rm -v "$PWD:/data" -w /data vcf2curator:0.1.0 \
         vcf2curator snvs -i sample.vep.vcf -o sample.tsv --vcftype germline
     ```
 
