@@ -291,3 +291,24 @@ def test_whole_genome_germline_gene_gate_from_dictionary(
     rows = list(SnvParser(vcftype=VcfType.GERMLINE, wgs=True, dictionary=release).parse(vcf))
     assert [(r["GENE"], r["ASSESSMENT"]) for r in rows] == [("GENEA", "HOTSPOT")]
     assert list(SnvParser(vcftype=VcfType.GERMLINE, wgs=True).parse(vcf)) == []
+
+
+def test_curate_is_matched_on_cancer_type_not_file_name(fixtures_dir: Path, tmp_path: Path) -> None:
+    curation = tmp_path / "curation.csv"
+    curation.write_text(
+        "prefix,gene,type,comment\nPANCANCER,BRAF,somatic,pan note\nSARC,BRAF,somatic,sarc note\n"
+    )
+    # A file name that the old rule would have read as the SARC project.
+    vcf = tmp_path / "SARC-P-0001.vcf"
+    vcf.write_text((fixtures_dir / "somatic.vcf").read_text())
+
+    def curate(**kwargs: str) -> str:
+        parser = _somatic_parser(fixtures_dir)
+        parser.curation_path = curation
+        for key, value in kwargs.items():
+            setattr(parser, key, value)
+        (row,) = parser.parse(vcf)
+        return str(row["CURATE"])
+
+    assert curate() == "BRAF pan note"
+    assert curate(cancer_type="SARC") == "BRAF sarc note"

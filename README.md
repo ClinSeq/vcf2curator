@@ -86,7 +86,7 @@ vcf2curator svs \
     --input  sample.gridss.vcf \
     --output sample.sv.curator.tsv \
     --vcftype somatic \
-    --sdid P-0001-T-01 --project PROJ \
+    --sdid P-0001-T-01 --cancer-type PROJ \
     --targets capture_targets.bed \
     --bam tumor.bam --evidence-bam sample.sv.evidence.bam
 
@@ -150,6 +150,9 @@ default to the bundled reference set; pass a path to override. `--cgc` is option
 See [Bundled reference files](#bundled-reference-files).
 
 - No `OncoKB` or `NUM_TOOLS` columns; `ASSESSMENT` is the last column.
+- `CURATE` (without `--dictionary`) comes from `--curation-ann`, matched on
+  `--cancer-type` (default `PANCANCER`) and `--vcftype`. It is never taken from
+  the input file name.
 - `RSID` keeps only dbSNP `rs` identifiers.
 - **Dictionary** (optional): `--dictionary` (a Dictionary release directory) and
   `--build` (`hg19` default). Every record is matched to the release's small-variant
@@ -249,7 +252,7 @@ touching a contig outside 1–22/X/Y (with or without `chr`) are skipped.
     the germline and exon steps as below).
 - **Annotations:** `--genes` (BED with gene symbol in column 4) gives
   GENE_A/GENE_B, `--cgc` gives CGC_ANN, `--curation-ann` gives CURATE (matched
-  on `--project` and `--vcftype`). `--exons` is a BED file. `--genes` and `--exons`
+  on `--cancer-type`, default `PANCANCER`, and `--vcftype`). `--exons` is a BED file. `--genes` and `--exons`
   default to the bundled files.
 - **CURATOR:** with `--targets` (panel BED), an event is YES when a breakend is
   within `--target-padding` bp of a target; with `--wgs`, when either gene is in
@@ -276,7 +279,7 @@ vcf2curator cnvs -i sample.cns -o sample_ann.cns --dictionary /path/to/release -
   only `curate` is filled (replaced in place when present, appended last otherwise).
   The table needs `chromosome`, `start`, `end` and `log2`.
 - Without `--dictionary`, `curate` lists `--curation-ann` comments for the genes in
-  the `gene` column, matched on `--project` (default `PANCANCER`) and `--vcftype`.
+  the `gene` column, matched on `--cancer-type` (default `PANCANCER`) and `--vcftype`.
 - With `--dictionary`, `curate` lists the genes a curator may review on the segment;
   it is not a call. Above log2 0, the amplification candidates: genes with an
   amplification item whose exons the segment overlaps, and amplification regions by

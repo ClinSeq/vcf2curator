@@ -19,7 +19,13 @@ import pandas as pd
 import typer
 
 from vcf2curator.annotations.curation import annotate_curate_tag, load_curation
-from vcf2curator.commands._shared import QuietOpt, VerboseOpt, fail
+from vcf2curator.commands._shared import (
+    DEFAULT_CANCER_TYPE,
+    CancerTypeOpt,
+    QuietOpt,
+    VerboseOpt,
+    fail,
+)
 from vcf2curator.curator.schema import VcfType
 from vcf2curator.dictionary import Build, read_release
 from vcf2curator.dictionary.cn_match import SegmentMatcher
@@ -100,7 +106,7 @@ def dictionary_curate(table: CnsTable, matcher: SegmentMatcher) -> list[str]:
 
 
 def curation_curate(
-    table: CnsTable, curation: pd.DataFrame, project: str, vcftype: VcfType
+    table: CnsTable, curation: pd.DataFrame, cancer_type: str, vcftype: VcfType
 ) -> list[str]:
     """The curation table's comments for the genes of each segment's ``gene`` column."""
     if "gene" not in table.header:
@@ -108,7 +114,7 @@ def curation_curate(
     out = []
     for genes in table.column("gene"):
         tags = [
-            annotate_curate_tag(curation, project, g, vcftype.value)
+            annotate_curate_tag(curation, cancer_type, g, vcftype.value)
             for g in genes.split(",")
             if g and g != "-"
         ]
@@ -138,9 +144,7 @@ def cnvs(
     vcftype: Annotated[
         VcfType, typer.Option("--vcftype", help="Segment set type, for the curation table.")
     ] = VcfType.SOMATIC,
-    project: Annotated[
-        str, typer.Option("--project", help="Project prefix used for curation lookups.")
-    ] = "PANCANCER",
+    cancer_type: CancerTypeOpt = DEFAULT_CANCER_TYPE,
     curation: Annotated[
         Path,
         typer.Option(
@@ -178,7 +182,7 @@ def cnvs(
             logger.info("Dictionary release %s, build %s", release.version, build.value)
             curate = dictionary_curate(table, SegmentMatcher(release, build))
         else:
-            curate = curation_curate(table, load_curation(curation), project, vcftype)
+            curate = curation_curate(table, load_curation(curation), cancer_type, vcftype)
         filled = sum(1 for c in curate if c)
         if dry_run:
             typer.echo(f"[dry-run] {len(table.rows)} segments, {filled} with curate")
