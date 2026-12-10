@@ -13,10 +13,10 @@ example clipoverlap BAMs for SNVs and nodups BAMs for SVs).
 vcf2curator igv-session snvs \
     --outdir results/P-0001/igv \
     --genome hg19 \
-    --ar-exons /nfs/PROBIO/for_igv/AR_exon_genomic_locations.bed \
-    --mappability /nfs/PROBIO/for_igv/wgEncodeCrgMapabilityAlign50mer.bigWig \
-    --blacklist /nfs/PROBIO/for_igv/consensusBlacklist.bed \
-    --simple-repeats /nfs/PROBIO/for_igv/simple_repeats.bed \
+    --ar-exons /path/to/AR_exon_genomic_locations.bed \
+    --mappability /path/to/wgEncodeCrgMapabilityAlign50mer.bigWig \
+    --blacklist /path/to/consensusBlacklist.bed \
+    --simple-repeats /path/to/simple_repeats.bed \
     --tumor-bam tumor_clipoverlap.bam --normal-bam normal_clipoverlap.bam \
     --tumor-segments tumor_segments.bedGraph --tumor-bins tumor_bins.bedGraph \
     --somatic-vcf somatic.vep.vcf --germline-vcf germline.vep.vcf \
@@ -25,10 +25,10 @@ vcf2curator igv-session snvs \
 vcf2curator igv-session svs \
     --outdir results/P-0001/igv \
     --genome hg19 \
-    --ar-exons /nfs/PROBIO/for_igv/AR_exon_genomic_locations.bed \
-    --mappability /nfs/PROBIO/for_igv/wgEncodeCrgMapabilityAlign50mer.bigWig \
-    --blacklist /nfs/PROBIO/for_igv/consensusBlacklist.bed \
-    --simple-repeats /nfs/PROBIO/for_igv/simple_repeats.bed \
+    --ar-exons /path/to/AR_exon_genomic_locations.bed \
+    --mappability /path/to/wgEncodeCrgMapabilityAlign50mer.bigWig \
+    --blacklist /path/to/consensusBlacklist.bed \
+    --simple-repeats /path/to/simple_repeats.bed \
     --tumor-bam tumor_nodups.bam --normal-bam normal_nodups.bam \
     --tumor-evidence-bam tumor.evidence.bam --normal-evidence-bam normal.evidence.bam \
     --tumor-segments tumor_segments.bedGraph --tumor-bins tumor_bins.bedGraph \

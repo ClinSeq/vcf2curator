@@ -18,8 +18,8 @@ Behavioural notes vs. the legacy script (intentional, flagged for review):
   markdups, clipoverlap selection, ``.mut`` and ``.gtf`` tracks and the WGS
   mode are dropped. Omit ``--somatic-vcf``/``--germline-vcf`` to leave VCFs out.
 * Genome and each reference track file (mappability, AR exons, blacklist,
-  simple repeats) are options instead of fixed ``hg19`` and files in
-  ``/nfs/PROBIO/for_igv``. An omitted reference file leaves its track out.
+  simple repeats) are options instead of fixed ``hg19`` and hard-coded file
+  paths. An omitted reference file leaves its track out.
 * Missing input files fail; empty input files are skipped with a warning.
 * Paths are written as given (made absolute); symlinks are not followed.
 """
