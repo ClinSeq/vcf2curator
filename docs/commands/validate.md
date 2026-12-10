@@ -13,7 +13,7 @@ On success it prints `OK` and exits `0`. Otherwise it logs the problem and exits
 
 ## What is checked
 
-- The file opens as a VCF (plain or bgzipped).
+- The file opens as a VCF (plain or bgzipped, no index needed).
 - The header declares an `INFO/CSQ` field with a field description.
 - The CSQ description includes all of these fields:
   `SYMBOL`, `Gene`, `IMPACT`, `Consequence`, `Feature`, `HGVSc`, `HGVSp`,

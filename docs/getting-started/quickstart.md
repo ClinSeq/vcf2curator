@@ -42,7 +42,7 @@ vcf2curator svs \
     --input  P-0001.gridss.vcf \
     --output P-0001.svs.somatic.tsv \
     --vcftype somatic \
-    --sdid P-0001-T-01 --cancer-type SARC \
+    --cancer-type SARC \
     --targets capture_targets.bed \
     --bam tumor.bam --evidence-bam P-0001.sv.evidence.bam
 ```

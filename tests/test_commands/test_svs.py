@@ -39,7 +39,6 @@ def _rows(fixtures_dir: Path, vcf: str, vcftype: VcfType, *, panel: bool) -> lis
         events,
         _annotations(fixtures_dir, panel=panel),
         vcftype=vcftype,
-        sdid="P-0001-T-01",
         cancer_type="PROJ",
         filters=SvFilterConfig(),
     )
@@ -87,7 +86,6 @@ def test_somatic_panel_rows(fixtures_dir: Path) -> None:
         "SUPPORT_READS": 30,
         "VAF": "0.25",
         "TOOL": "gridss",
-        "SDID": "P-0001-T-01",
         "SAMPLE": "somatic",
         "GENE_A": "BRCA1",
         "GENE_B": "GENEX",
@@ -174,7 +172,6 @@ def test_dictionary_names_exon_or_intron_of_each_breakend(
             events,
             annotations,
             vcftype=VcfType.SOMATIC,
-            sdid="S",
             cancer_type="PROJ",
             filters=filters,
         )
@@ -185,7 +182,6 @@ def test_dictionary_names_exon_or_intron_of_each_breakend(
             events,
             with_placer,
             vcftype=VcfType.SOMATIC,
-            sdid="S",
             cancer_type="PROJ",
             filters=filters,
         )

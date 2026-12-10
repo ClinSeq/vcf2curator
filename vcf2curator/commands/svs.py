@@ -407,7 +407,6 @@ def build_row(
     annotations: SvAnnotations,
     *,
     vcftype: VcfType,
-    sdid: str,
     cancer_type: str,
     filters: SvFilterConfig,
 ) -> Row:
@@ -445,7 +444,6 @@ def build_row(
         "SUPPORT_READS": event.support,
         "VAF": event.vaf,
         "TOOL": "gridss",
-        "SDID": sdid,
         "SAMPLE": vcftype.value,
         "GENE_A": gene_a,
         "GENE_B": gene_b,
@@ -516,15 +514,12 @@ def build_rows(
     annotations: SvAnnotations,
     *,
     vcftype: VcfType,
-    sdid: str,
     cancer_type: str,
     filters: SvFilterConfig,
 ) -> Iterator[Row]:
     """Yield Curator rows for ``events`` in legacy sort order."""
     rows = [
-        build_row(
-            e, annotations, vcftype=vcftype, sdid=sdid, cancer_type=cancer_type, filters=filters
-        )
+        build_row(e, annotations, vcftype=vcftype, cancer_type=cancer_type, filters=filters)
         for e in events
     ]
     yield from sorted(rows, key=_sort_key)
@@ -549,7 +544,6 @@ def svs(
     ],
     output: Annotated[Path, typer.Option("--output", "-o", help="Destination Curator TSV.")],
     vcftype: Annotated[VcfType, typer.Option("--vcftype", help="Call set type.")],
-    sdid: Annotated[str, typer.Option("--sdid", help="Sample ID written to the SDID column.")],
     genes: Annotated[
         Path,
         typer.Option(
@@ -700,7 +694,6 @@ def svs(
             events,
             annotations,
             vcftype=vcftype,
-            sdid=sdid,
             cancer_type=cancer_type,
             filters=filters,
         )

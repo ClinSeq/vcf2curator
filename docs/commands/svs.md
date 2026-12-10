@@ -9,7 +9,7 @@ vcf2curator svs \
     --input  sample.gridss.vcf \
     --output sample.svs.somatic.tsv \
     --vcftype somatic \
-    --sdid P-0001-T-01 --cancer-type SARC \
+    --cancer-type SARC \
     --targets capture_targets.bed \
     --bam tumor.bam --evidence-bam sample.sv.evidence.bam
 ```
@@ -18,7 +18,7 @@ vcf2curator svs \
 ```bash
 # Whole-genome data
 vcf2curator svs -i sample.gridss.vcf -o sample.svs.tsv \
-    --vcftype somatic --sdid P-0001-T-01 --cancer-type SARC \
+    --vcftype somatic --cancer-type SARC \
     --wgs --cgc cancer_gene_census.tsv
 ```
 -->
@@ -147,12 +147,15 @@ to a sorted, indexed BAM for review in IGV.
 
 ## All options
 
+!!! note
+    No VCF index (`.tbi`/`.csi`) is needed. The htslib
+    `Could not retrieve index file` message can be ignored.
+
 | Option | Required | Default | Description |
 |---|---|---|---|
-| `--input`, `-i` | yes | | GRIDSS SV VCF. |
+| `--input`, `-i` | yes | | GRIDSS SV VCF, plain or bgzipped. |
 | `--output`, `-o` | yes | | Destination Curator TSV. |
 | `--vcftype` | yes | | `somatic` or `germline`. |
-| `--sdid` | yes | | Sample ID written to the `SDID` column. |
 | `--targets` | yes | | Capture targets BED (panel data). |
 | `--genes` | | bundled | Genes BED (chrom, start, end, symbol). |
 | `--exons` | | bundled | Exons BED. |

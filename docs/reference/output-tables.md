@@ -67,14 +67,13 @@ Written by [`svs`](../commands/svs.md).
 | 10 | `SUPPORT_READS` | Supporting reads. |
 | 11 | `VAF` | Variant allele fraction. |
 | 12 | `TOOL` | Always `gridss`. |
-| 13 | `SDID` | From `--sdid`. |
-| 14 | `SAMPLE` | `somatic` or `germline`. |
-| 15–16 | `GENE_A`, `GENE_B` | Gene at each breakend. |
-| 17 | `GENE_A-GENE_B-sorted` | The gene pair in sorted order. |
-| 18 | `CGC_ANN` | Cancer Gene Census annotation. |
-| 19 | `CURATOR` | `YES` if the event should be reviewed, else `NO`. |
-| 20 | `CURATE` | Curation comments, or Dictionary readings with `--dictionary`. |
-| 21 | `ASSESSMENT` | `FUSION`, `ACTIVATION` or `INACTIVATION` with `--dictionary`, else empty. |
+| 13 | `SAMPLE` | `somatic` or `germline`. |
+| 14–15 | `GENE_A`, `GENE_B` | Gene at each breakend. |
+| 16 | `GENE_A-GENE_B-sorted` | The gene pair in sorted order. |
+| 17 | `CGC_ANN` | Cancer Gene Census annotation. |
+| 18 | `CURATOR` | `YES` if the event should be reviewed, else `NO`. |
+| 19 | `CURATE` | Curation comments, or Dictionary readings with `--dictionary`. |
+| 20 | `ASSESSMENT` | `FUSION`, `ACTIVATION` or `INACTIVATION` with `--dictionary`, else empty. |
 
 ## Copy-number segments
 

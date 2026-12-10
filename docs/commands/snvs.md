@@ -49,7 +49,7 @@ The defaults reproduce the behaviour of the legacy scripts.
 | Option | Default | Effect |
 |---|---|---|
 | `--impact` (repeatable) | `HIGH`, `MODERATE` | VEP IMPACT values treated as actionable. |
-| `--keep-filter` (repeatable) | somatic `PASS`, `LowQual`; germline `PASS` | FILTER values kept. |
+| `--keep-filter` (repeatable) | somatic `PASS`; germline `PASS` | FILTER values kept. |
 | `--include-splice` / `--no-include-splice` | on | Keep splice-region variants. |
 | `--include-hotspot` / `--no-include-hotspot` | on | Keep hotspot variants (somatic). |
 
@@ -137,6 +137,10 @@ Without `--dictionary`, the output is the same as before, with an empty
   validation error.
 
 ## All options
+
+!!! note
+    No VCF index (`.tbi`/`.csi`) is needed. The htslib
+    `Could not retrieve index file` message can be ignored.
 
 | Option | Required | Description |
 |---|---|---|
