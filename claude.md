@@ -59,6 +59,12 @@ Keep the CLI simple: plain subcommands with explicit arguments, one module per c
 - Comments should explain why, not what — the code itself should make the "what" clear through good naming.
 - Keep a project README.md current: install instructions (via uv), usage examples, and how to run tests/lint.
 
+## Documentation
+- The user guide lives in docs/ (MkDocs Material, configured in mkdocs.yml) and is published to https://clinseq.github.io/vcf2curator/ by .github/workflows/docs.yml on push to main.
+- README.md stays minimal (install, one usage example, command list, link to the docs). Put command details in docs/commands/<name>.md, not in the README.
+- When adding or changing a command, option or output column, update its docs page (and mkdocs.yml nav for a new command) in the same change.
+- Check the docs build with uv run --group docs mkdocs build --strict.
+
 ## Error handling & logging
 - Never use bare except:. Catch specific exceptions.
 - Define custom exception classes for domain-specific error conditions rather than raising generic Exception or ValueError everywhere.

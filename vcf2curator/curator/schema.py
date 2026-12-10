@@ -93,7 +93,6 @@ SV_COLUMNS: tuple[str, ...] = (
     "SUPPORT_READS",
     "VAF",
     "TOOL",
-    "SDID",
     "SAMPLE",
     "GENE_A",
     "GENE_B",
