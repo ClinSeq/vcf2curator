@@ -7,6 +7,9 @@
   <a href="https://clinseq.github.io/vcf2curator/">
     <img src="https://img.shields.io/badge/docs-user%20guide-blue" alt="Documentation">
   </a>
+  <a href="https://github.com/ClinSeq/vcf2curator/releases/latest">
+    <img src="https://img.shields.io/github/v/release/ClinSeq/vcf2curator" alt="Latest release">
+  </a>
 </p>
 
 A Python CLI that transforms raw bioinformatics pipeline output (VEP-annotated
@@ -21,14 +24,13 @@ web app.
 Requires Python `>=3.11` and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/ClinSeq/vcf2curator.git
-cd vcf2curator
-uv tool install .
+uv tool install git+https://github.com/ClinSeq/vcf2curator@v0.1.0
 vcf2curator --help
 ```
 
 See [Installation](https://clinseq.github.io/vcf2curator/getting-started/installation/)
-for running from the project environment or with Docker.
+for running from the project environment or with Docker, and the [releases](https://github.com/ClinSeq/vcf2curator/releases)
+for what changed.
 
 ## Usage
 

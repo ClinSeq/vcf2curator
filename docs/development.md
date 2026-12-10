@@ -36,6 +36,27 @@ uv run --group docs mkdocs build --strict  # build into site/, failing on warnin
 The site is published to GitHub Pages by the `docs` workflow on every push to
 `main`.
 
+## Branches and releases
+
+Feature branches are merged into `dev`. A release is a pull request from
+`dev` into `main`:
+
+1. On `dev`, bump the version in `pyproject.toml`, which is its only source:
+
+    ```bash
+    uv version --bump patch   # or minor / major; also updates uv.lock
+    ```
+
+2. Open a pull request from `dev` into `main`. The `Version check` workflow
+   fails if that version is already released.
+3. Merge it. The `Release` workflow then runs the tests and creates the
+   `v<version>` tag and a GitHub Release with the wheel, the sdist and notes
+   generated from the merged pull requests. The `docs` workflow publishes
+   this site.
+
+A push to `main` whose version is already tagged releases nothing, and a
+failed release can be re-run from the Actions tab.
+
 ## Project layout
 
 ```text
