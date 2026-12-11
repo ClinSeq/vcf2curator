@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<Session genome="{genome}" hasGeneTrack="true" hasSequenceTrack="true" locus="All" nextAutoscaleGroup="2" version="8">
+	<Resources>
+	{resources}
+        <Resource name="Ensembl Genes" path="https://s3.amazonaws.com/igv.org.genomes/{genome}/ensGene.txt.gz"/>
+    </Resources>
+    <Panel height="580" name="DataPanel" width="2543">
+	    {data_tracks}
+    </Panel>
+    {alignment_panels}
+    <Panel height="600" name="FeaturePanel" width="2543">
+        <Track altColor="0,0,178" clazz="org.broad.igv.track.SequenceTrack" color="0,0,178" fontSize="10" id="Reference sequence" name="Reference sequence" visible="true"/>
+        <Track altColor="0,0,178" clazz="org.broad.igv.track.FeatureTrack" color="0,0,178" colorScale="ContinuousColorScale;0.0;423.0;255,255,255;0,0,178" fontSize="10" height="35" id="{genome}_genes" name="RefSeq Genes" visible="true"/>
+        <Track altColor="0,0,178" clazz="org.broad.igv.track.FeatureTrack" color="0,0,178" featureVisibilityWindow="10692194" fontSize="10" id="https://s3.amazonaws.com/igv.org.genomes/{genome}/ensGene.txt.gz" name="Ensembl Genes" visible="true"/>
+        {capture_bed_track}
+        {mappability_track}
+        {ar_exons_track}
+        {blacklist_track}
+        {simple_repeats_track}
+    </Panel>
+    <PanelLayout dividerFractions="0.14373464373464373,0.36977886977886976,0.6326781326781327"/>
+    <HiddenAttributes>
+        <Attribute name="DATA FILE"/>
+        <Attribute name="DATA TYPE"/>
+        <Attribute name="NAME"/>
+    </HiddenAttributes>
+</Session>
