@@ -571,3 +571,36 @@ def test_svs_with_dictionary_panel_curator_needs_the_footprint(
     assert rows[("1", "4999")]["CURATOR"] == "YES"
     # A Dictionary-gene event with neither breakend near a target.
     assert rows[("1", "1049")]["CURATOR"] == "NO"
+
+
+def test_svs_with_dictionary_panel_curator_counts_a_breakend_outside_genes(
+    tmp_path: Path, made_up_release: Path
+) -> None:
+    # A translocation with one breakend near a target, upstream of every release gene.
+    vcf = tmp_path / "upstream.gridss.vcf"
+    vcf.write_text(
+        _DICTIONARY_VCF.split("#CHROM")[0] + "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "1\t8000\tup_o\tA\tA[2:40000[\t500\tPASS\tEVENT=up;MATEID=up_h;VF=30;TAF=0.2\n"
+        "2\t40000\tup_h\tA\t]1:8000]A\t500\tPASS\tEVENT=up;MATEID=up_o;VF=30;TAF=0.2\n"
+    )
+    targets = tmp_path / "targets.bed"
+    targets.write_text("1\t7950\t8050\n")
+    out = tmp_path / "out.sv.tsv"
+    args = [
+        "svs",
+        "-i",
+        str(vcf),
+        "-o",
+        str(out),
+        "--vcftype",
+        "somatic",
+        "--targets",
+        str(targets),
+        "--dictionary",
+        str(made_up_release),
+    ]
+    assert runner.invoke(app, args).exit_code == 0
+    lines = out.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    rows = [dict(zip(header, line.split("\t"), strict=True)) for line in lines[1:]]
+    assert [r["CURATOR"] for r in rows] == ["YES", "YES"]

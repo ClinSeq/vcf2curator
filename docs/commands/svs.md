@@ -100,23 +100,11 @@ with `--targets`.
 Always give exactly one of `--targets` (panel data) or `--wgs` (whole-genome data).
 -->
 
-The base rule depends on whether a Dictionary release is used:
-
-=== "Panel (`--targets`)"
-
-    A translocation is `YES` when either breakend lies within
-    `--target-padding` bp of a capture target. Any other event is `YES` when a
-    capture target lies within the event's span, padded by
-    `--target-padding` bp.
-
-=== "With `--dictionary`"
-
-    An event is `YES` when a breakend lies inside a release gene and a
-    breakend lies within `--target-padding` bp of a target. `--cgc` is not
-    used.
-
-    A breakend that lies only in a flank window, outside the gene, does not
-    count as inside a release gene.
+A translocation is `YES` when either breakend lies within `--target-padding` bp
+of a capture target. Any other event is `YES` when a capture target lies within
+the event's span, padded by `--target-padding` bp. A breakend near a target
+counts whether or not it lies in a gene. The rule is the same with
+`--dictionary`, which fills `CURATE` and `ASSESSMENT` but not `CURATOR`.
 
 <!-- WGS (hidden for now)
 === "Whole genome (`--wgs`)"

@@ -385,24 +385,18 @@ def _curator_flag(
 ) -> str:
     """Decide CURATOR: base rule, then germline support, then exon overlap.
 
-    Base rule with ``in_release`` given: a breakend in a Dictionary gene and, on panel
-    data, a breakend within the padding of a capture target (the panel's footprint).
-    Without it: on panel data, a breakend near a target (a translocation) or a target
-    within the event's span; on whole-genome data, either gene in the Cancer Gene Census.
+    Base rule on panel data, with or without a Dictionary release: a breakend near a
+    target (a translocation) or a target within the event's span, so a breakend outside
+    any gene counts. On whole-genome data: a breakend in a Dictionary gene when
+    ``in_release`` is given, else either gene in the Cancer Gene Census.
     """
     chrom_a, chrom_b = coords["CHROM_A"], coords["CHROM_B"]
     start_a, end_a = coords["START_A"], coords["END_A"]
     start_b, end_b = coords["START_B"], coords["END_B"]
     pad = filters.target_padding
 
-    if in_release is not None:
-        on = in_release and (
-            annotations.targets is None
-            or near_any(annotations.targets, chrom_a, (start_a, end_a), pad)
-            or near_any(annotations.targets, chrom_b, (start_b, end_b), pad)
-        )
-    elif annotations.targets is None:
-        on = has_cgc
+    if annotations.targets is None:
+        on = in_release if in_release is not None else has_cgc
     elif event.svtype is SvType.TRA:
         on = near_any(annotations.targets, chrom_a, (start_a, end_a), pad) or near_any(
             annotations.targets, chrom_b, (start_b, end_b), pad
