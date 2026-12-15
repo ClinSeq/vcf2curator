@@ -97,10 +97,13 @@ vcf2curator snvs \
 
 | Column | Value |
 |---|---|
-| `HOTSPOT` | `Hotspot` for an exact match (protein change or nucleotide allele). `Warmspot` for a rule match (residue, codon range, splice window, exon with consequence, consequence class). Never set from a loss-of-function item or a pharmacogenomic gene. |
-| `ASSESSMENT` | `HOTSPOT` when `HOTSPOT` is set, otherwise `HIGH` when a loss-of-function item matched, otherwise empty. |
-| `CURATE` | `<gene> <label>` for each matched item, and `<gene> loss of function`, joined by `,`. |
+| `HOTSPOT` | `Hotspot` for an exact match (protein change, also by its genomic allele on any transcript, or nucleotide allele). `Warmspot` for a rule match (residue, codon range, splice window, exon with consequence, consequence class). Never set from a loss-of-function item or a pharmacogenomic gene. |
+| `ASSESSMENT` | `HOTSPOT` when `HOTSPOT` is set, otherwise `HIGH` when a loss-of-function item matched, otherwise empty. A match by an extended splice position alone is not prefilled. |
+| `CURATE` | `<gene> <label>` for each matched item, and `<gene> loss of function`, joined by `,`. `<gene> loss of function [extended splice position]` is a substitution near a splice site, outside the two canonical bases. |
 | `CGC_ANN` | Empty. |
+
+An insertion or deletion near a splice site matches a loss-of-function item only
+when it changes one of the two canonical splice bases.
 
 Matching also changes which records are kept: a **somatic** record is kept
 when the [filters](#filtering) keep it **or** any item matched, whatever its

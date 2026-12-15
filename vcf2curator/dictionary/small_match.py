@@ -1,15 +1,16 @@
 """Match small variants to Dictionary items.
 
-A port of the Dictionary client's small-variant matching (client 0.6.6): protein change,
+A port of the Dictionary client's small-variant matching (client 0.9.1): protein change,
 residue rule and codon range with its consequence filter on the declared transcript (or,
-with the relaxed policy, a differing one); nucleotide allele; splice window; exon with
-consequence filter; consequence class; loss-of-function consequence or ClinVar-pathogenic
-policy; haplotype (every component among the calls passed together). No threshold is
-applied here.
+with the relaxed policy, a differing one); genomic allele of a protein change, whatever
+the transcript; nucleotide allele; splice window; exon with consequence filter;
+consequence class; loss-of-function consequence or ClinVar-pathogenic policy; haplotype
+(every component among the calls passed together). No threshold is applied here.
 """
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -169,6 +170,28 @@ def codon_range_clause(hp: str, consequence: str, spec: str, cls: str) -> str:
     return f"2c {consequence} inside codon range (filter {cls})"
 
 
+def indel_change(pos: int, ref: str, alt: str) -> tuple[int, int]:
+    """First and last reference base an indel changes.
+
+    The bases the alleles share at their start, then at their end, are set aside. The last
+    base before the first means an insertion between the two.
+    """
+    ref, alt = ref.upper(), alt.upper()
+    head = len(os.path.commonprefix([ref, alt]))
+    tail = len(os.path.commonprefix([ref[head:][::-1], alt[head:][::-1]]))
+    return pos + head, pos + len(ref) - 1 - tail
+
+
+def _changes_canonical(window: dict[str, str], first: int, last: int) -> bool:
+    """Whether an indel deletes or replaces a canonical base, or inserts between the two."""
+    c1, c2 = _num(window["canonical_1"]), _num(window["canonical_2"])
+    if c1 is None or c2 is None:
+        return False
+    if last >= first:
+        return first <= c1 <= last or first <= c2 <= last
+    return min(c1, c2) == last and max(c1, c2) == first
+
+
 @dataclass(frozen=True)
 class SmallObservation:
     """One small-variant call, in the Dictionary's terms.
@@ -273,6 +296,18 @@ class SmallVariantMatcher:
             if p is not None:
                 key = (norm_chrom(r["chr"]), p, r["ref"].upper(), r["alt"].upper())
                 self._nt.setdefault(key, []).append(r["item_id"])
+        # Genomic alleles of the protein-change and residue items; older releases list none.
+        self._protein_alleles: dict[tuple[str, int, str, str], list[str]] = {}
+        try:
+            alleles = _records(release.table(f"protein_change_alleles_{build}"))
+        except MissingAnnotationError:
+            alleles = []
+        for r in alleles:
+            p = _num(r["pos"])
+            if p is not None:
+                key = (norm_chrom(r["chr"]), p, r["ref"].upper(), r["alt"].upper())
+                self._protein_alleles.setdefault(key, []).append(r["item_id"])
+        self._has_alleles = {r["item_id"] for r in alleles}
         self._splice: dict[str, list[dict[str, str]]] = {}
         for r in _records(release.table(f"splice_regions_{build}")):
             self._splice.setdefault(r["symbol"], []).append(r)
@@ -338,9 +373,12 @@ class SmallVariantMatcher:
         out: list[SmallMatch] = []
         cand = self._sv_by.get(r.symbol, [])
         hp = re.sub(r"Ter|[*]", "X", r.hgvs_p.removeprefix("p."))
+        substitution = len(r.ref) == len(r.alt) and 1 <= len(r.ref) <= 3
         if hp:
-            out += self._protein(r, hp, cand)
+            out += self._protein(r, hp, cand, substitution)
         key = (norm_chrom(r.chrom), r.pos, r.ref.upper(), r.alt.upper())
+        if substitution:
+            out += self._genomic_allele(r, key, {m.item_id for m in out})
         for sid in dict.fromkeys(self._nt.get(key, [])):
             out.append(self._emit(r, "small_variants", sid, "2d nucleotide allele"))
         out += self._splice_windows(r)
@@ -348,13 +386,29 @@ class SmallVariantMatcher:
         out += self._loss_of_function(r)
         return out
 
+    def _genomic_allele(
+        self, r: SmallObservation, key: tuple[str, int, str, str], matched: set[str]
+    ) -> list[SmallMatch]:
+        """Clause 2i, for the items the protein change did not match already."""
+        out = []
+        for sid in dict.fromkeys(self._protein_alleles.get(key, [])):
+            if sid in matched or sid not in self._items:
+                continue
+            ts = self.transcript_status(r.transcript, self._items[sid]["transcript"])
+            clause = "2i genomic allele of the protein change"
+            out.append(self._emit(r, "small_variants", sid, clause, transcript_status=ts))
+        return out
+
     def _protein(
-        self, r: SmallObservation, hp: str, cand: list[dict[str, str]]
+        self, r: SmallObservation, hp: str, cand: list[dict[str, str]], substitution: bool
     ) -> list[SmallMatch]:
         out = []
         for it in cand:
             ts = self.transcript_status(r.transcript, it["transcript"])
             if not (ts in ("declared", "equivalent") or (self.relaxed and ts == "differs")):
+                continue
+            # Another transcript numbers the protein differently: the listed alleles decide.
+            if ts == "differs" and substitution and it["item_id"] in self._has_alleles:
                 continue
             sfx = " (transcript differs)" if ts == "differs" else ""
             kind = it["spec_type"]
@@ -375,6 +429,9 @@ class SmallVariantMatcher:
 
     @staticmethod
     def _residue(hp: str, it: dict[str, str]) -> bool:
+        # A changed start codon is written ``M1?``; an any-change rule on residue 1 takes it.
+        if hp == "M1?" and it["spec"] == "M1" and it["alt_set"] == "*":
+            return True
         if not re.fullmatch(r"[A-Z][0-9]+[A-Z]", hp) or hp[:-1] != it["spec"] or hp.endswith("X"):
             return False
         return it["alt_set"] == "*" or hp[-1] in it["alt_set"].split("|")
@@ -393,10 +450,17 @@ class SmallVariantMatcher:
             and e >= p1
         ]
         is_indel = len(r.ref) != len(r.alt)
+        first, last = indel_change(p1, r.ref, r.alt)
         out = []
         for item_id in dict.fromkeys(w["item_id"] for w in inw):
             w = [x for x in inw if x["item_id"] == item_id]
             table = "lof" if ".lof." in item_id else "small_variants"
+            # A splice item takes any indel in its window; a loss-of-function item only one
+            # that changes a canonical base.
+            if is_indel and table == "lof":
+                w = [x for x in w if _changes_canonical(x, first, last)]
+                if not w:
+                    continue
             sides = "/".join(dict.fromkeys(x["side"] for x in w))
             if is_indel:
                 tier = "indel"
@@ -427,7 +491,11 @@ class SmallVariantMatcher:
             clause = {
                 "canonical": f"2e splice canonical position ({sides})",
                 "extended": f"2e splice extended position ({sides})",
-                "indel": f"2e indel overlapping splice window ({sides})",
+                "indel": (
+                    f"2e indel changing a canonical splice position ({sides})"
+                    if table == "lof"
+                    else f"2e indel overlapping splice window ({sides})"
+                ),
                 "pathogenic": f"2e splice window substitution, clinvar pathogenic ({sides})",
             }[tier]
             out.append(self._emit(r, table, item_id, clause))

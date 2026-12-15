@@ -1,6 +1,7 @@
 """Match breakend pairs to the Dictionary's fusion, interval, window and loss-of-function items.
 
-Four rule sets, applied to each observed breakend pair:
+A port of the Dictionary client's structural-variant matching (client 0.9.1). Four rule
+sets, applied to each observed breakend pair:
 
 * Fusions: a junction between a driver gene and its partner, each breakend in an
   intron the item admits (a breakend inside exon E counts for intron E-1 or E),
@@ -8,10 +9,14 @@ Four rule sets, applied to each observed breakend pair:
   the mirror for a 5' driver), and the reading frame the item requires. Several
   partner genes at one breakend: the best passing one is kept.
 * Structural-variant intervals: an intragenic deletion, duplication or inversion
-  whose breakends lie in the item's breakend intervals.
+  whose breakends lie in the item's breakend intervals, or a breakend in the item's
+  introns with its named exons kept.
 * Flank windows: a breakend in a gene's flank window and the other breakend at the
-  item's partner locus, or anywhere outside the window.
-* Loss of function: a structural variant that changes a gene's coding sequence.
+  item's partner locus, or anywhere outside the window; for a regulatory-region
+  deletion, a deletion with a breakend in the window and no coding sequence in its span.
+* Loss of function: a structural variant that changes a gene's coding sequence; a
+  duplication only with both breakends in the gene, and an event inside one coding
+  exon only when its length shifts the reading frame or is not known.
 
 Nothing here applies a threshold.
 """
@@ -43,6 +48,11 @@ _INTERVAL_TYPE = {
     "partial_tandem_duplication": "duplication",
     "intragenic_inversion": "inversion",
 }
+_DELETION = frozenset({"deletion", "del"})
+_DUPLICATION = frozenset({"duplication", "dup"})
+_INVERSION = frozenset({"inversion", "inv"})
+_ONE_ENDED = frozenset({"translocation", "tra", "bnd"})
+_NO_FRAME_CONFLICT = ("in_frame", "not_required", "five_prime_untranslated")
 
 
 @dataclass(frozen=True)
@@ -91,8 +101,12 @@ class SvMatch:
         symbol: The item's gene (the driver for a fusion).
         clause: The rule that matched.
         direction: ``ok``, ``unknown`` (fusions), else empty.
-        frame: ``in_frame``, ``internal_start``, ``unknown`` or ``not_required`` (fusions);
-            ``ambiguous`` for an interval matched only by an imprecise breakend; else empty.
+        frame: ``in_frame``, ``internal_start``, ``five_prime_untranslated`` (the gene
+            without the translation start is joined before its own coding start, so no
+            reading frame crosses the junction), ``unknown`` or ``not_required`` (fusions);
+            ``ambiguous`` for an interval matched only by an imprecise breakend;
+            ``frameshift`` or ``unknown`` for a loss of function inside one coding exon;
+            else empty.
         partner_observed: The partner gene of a fusion, or the genes at the other breakend
             of a flank-window match.
         breakend_in_exon: ``driver``, ``partner`` or ``both`` for a fusion matched through
@@ -230,6 +244,7 @@ class SvMatcher:
         for item in _records(release.table("lof_items")):
             self._lof.setdefault(item["symbol"], []).append(item)
         self._coding = _coding_segments(release, build)
+        self._exons = _records(release.table(f"exons_{build}"))
 
     def match(self, observations: Sequence[SvObservation]) -> list[SvMatch]:
         """All matches of ``observations``, without duplicates."""
@@ -256,10 +271,12 @@ class SvMatcher:
         placed = (place(0), place(1))
         named = (obs.gene1, obs.gene2)
 
-        # Genes at each breakend: release genes, else the gene the caller names.
+        # Genes at each breakend: release genes, else partner genes, else the one the caller names.
         def genes_at(j: int) -> list[str]:
-            if placed[j]:
-                return [p.symbol for p in placed[j]]
+            p = positions[j]
+            found = placed[j] or (self._placer.place(chroms[j], p) if p is not None else [])
+            if found:
+                return [g.symbol for g in found]
             return [named[j]] if named[j] else []
 
         genes = (genes_at(0), genes_at(1))
@@ -381,13 +398,7 @@ class SvMatcher:
             frame = self._frame(f, driver, partner)
             if direction == "wrong" or frame == "out_of_frame":
                 continue
-            frame_rank = (
-                0
-                if frame in ("in_frame", "not_required")
-                else 1
-                if frame == "internal_start"
-                else 2
-            )
+            frame_rank = 0 if frame in _NO_FRAME_CONFLICT else 1 if frame == "internal_start" else 2
             rank = (direction != "ok") * 4 + frame_rank
             if best is not None and (rank, partner.order) >= best[:2]:
                 continue
@@ -456,7 +467,7 @@ class SvMatcher:
             if d_int and not dph and dutr == "3":
                 return "out_of_frame"
             if not pph:
-                return "in_frame"
+                return "in_frame" if putr == "3" else "five_prime_untranslated"
             if not d_int:
                 return "unknown"
             if not dph:
@@ -466,7 +477,7 @@ class SvMatcher:
             if p_int and not pph and putr == "3":
                 return "out_of_frame"
             if d_int and not dph:
-                return "in_frame"
+                return "in_frame" if dutr == "3" else "five_prime_untranslated"
             if not p_int:
                 return "unknown"
             if not pph:
@@ -507,6 +518,19 @@ class SvMatcher:
 
                 if it["breakend_rule"] == "one_breakend_in_interval":
                     result = _either(inside(0, a), inside(1, a))
+                elif it["breakend_rule"] == "breakend_in_introns_exons_retained":
+                    if (
+                        obs.pos1 is not None
+                        and obs.pos2 is not None
+                        and chroms == (chrom, chrom)
+                        and obs.sv_type.lower() not in _ONE_ENDED
+                    ):
+                        result = _both(
+                            _either(inside(0, a), inside(1, a)), self._exons_kept(obs, it, cis)
+                        )
+                    else:
+                        # Only the junction is seen: it counts in the 3'-most intron.
+                        result = _either(inside(0, b), inside(1, b))
                 else:
                     result = _either(
                         _both(inside(0, a), inside(1, b)), _both(inside(0, b), inside(1, a))
@@ -525,6 +549,41 @@ class SvMatcher:
                     )
                 )
         return out
+
+    def _exons_kept(
+        self,
+        obs: SvObservation,
+        it: dict[str, str],
+        cis: tuple[tuple[int, int] | None, tuple[int, int] | None],
+    ) -> str:
+        """Whether an event with both ends on the chromosome keeps the item's named exons."""
+        if obs.sv_type.lower() in _DUPLICATION:
+            return "yes"
+        if obs.pos1 is None or obs.pos2 is None or cis[0] is None or cis[1] is None:
+            return "yes"
+        low, high = (cis[0], cis[1]) if obs.pos1 <= obs.pos2 else (cis[1], cis[0])
+        numbers = [n for v in it["event_exons"].split("-") if (n := _num(v)) is not None]
+        if not numbers:
+            return "yes"
+        kept = [
+            (s, t)
+            for e in self._exons
+            if (
+                e["transcript_id"] == it["transcript_id"]
+                or e["refseq_equivalent"] == it["refseq_equivalent"]
+            )
+            and (n := _num(e["exon_number"])) is not None
+            and min(numbers) <= n <= max(numbers)
+            and (s := _num(e["start"])) is not None
+            and (t := _num(e["end"])) is not None
+        ]
+
+        def holds(a: int, z: int) -> bool:
+            return a <= z and any(s <= z and t >= a for s, t in kept)
+
+        if not holds(low[0], high[1]):
+            return "yes"
+        return "no" if holds(low[1], high[0]) else "ambiguous"
 
     # -- flank windows -------------------------------------------------------
 
@@ -546,30 +605,55 @@ class SvMatcher:
 
             locus = self._sv_partner.get(w["item_id"], "")
             generic = locus in ("*", "")
+            deletion = w["sv_class"] == "regulatory_region_deletion"
             for d in (0, 1):
                 o = 1 - d
                 if not in_window(d):
                     continue
-                if generic:
+                if deletion:
+                    ok = self._spares_coding(obs, w["symbol"], chroms, positions)
+                elif generic:
                     ok = not in_window(o)
                 else:
                     ok = any(g.startswith(locus) for g in genes[o])
                 if not ok:
                     continue
                 other = "another locus" if generic else locus
+                clause = (
+                    f"4 regulatory_region_deletion: deletion with a breakend in the flank window "
+                    f"of {w['symbol']}, no coding sequence in its span"
+                    if deletion
+                    else f"4 {w['sv_class']}: breakend in the flank window of {w['symbol']}, "
+                    f"other breakend in {other}"
+                )
                 out.append(
                     SvMatch(
                         obs.obs_id,
                         "svs",
                         w["item_id"],
                         self._sv_symbol.get(w["item_id"], ""),
-                        f"4 {w['sv_class']}: breakend in the flank window of {w['symbol']}, "
-                        f"other breakend in {other}",
+                        clause,
                         partner_observed="/".join(genes[o]),
                     )
                 )
                 break
         return out
+
+    def _spares_coding(
+        self,
+        obs: SvObservation,
+        symbol: str,
+        chroms: tuple[str, str],
+        positions: tuple[int | None, int | None],
+    ) -> bool:
+        """Whether the event is a deletion whose span holds no coding sequence of the gene."""
+        p1, p2 = positions
+        if obs.sv_type.lower() not in _DELETION or p1 is None or p2 is None:
+            return False
+        if chroms[0] != chroms[1]:
+            return False
+        lo, hi = min(p1, p2), max(p1, p2)
+        return not any(s <= hi and t >= lo for _, s, t in self._coding.get(symbol, []))
 
     # -- loss of function ----------------------------------------------------
 
@@ -617,6 +701,16 @@ class SvMatcher:
                 changes = any(p is not None and lo <= p <= hi for p in (p1, p2))
             if same_intron or not changes:
                 continue
+            # With one end outside the gene, a duplication leaves a complete copy.
+            if sv_type in _DUPLICATION and not (symbol in genes[0] and symbol in genes[1]):
+                continue
+            frame = ""
+            if segment and p1 is not None and p2 is not None:
+                exon1, exon2 = _segment_of(segments, p1), _segment_of(segments, p2)
+                if exon1 is not None and exon1 == exon2:
+                    frame = _exon_frame(obs, sv_type, p1, p2)
+            if frame == "in_frame":
+                continue
             for item in items:
                 if term in item["lof_consequences"].split(";"):
                     out.append(
@@ -626,6 +720,7 @@ class SvMatcher:
                             item["item_id"],
                             item["symbol"],
                             f"6 {term} inside {symbol}",
+                            frame=frame,
                         )
                     )
         return out
@@ -657,6 +752,33 @@ def _ci(pos: int | None, cipos: tuple[int, int] | None) -> tuple[int, int] | Non
     if cipos is None:
         return (pos, pos)
     return (pos + min(cipos), pos + max(cipos))
+
+
+def _segment_of(segments: list[tuple[str, int, int]], pos: int) -> int | None:
+    """Index of the coding segment holding ``pos``."""
+    return next((i for i, (_, lo, hi) in enumerate(segments) if lo <= pos <= hi), None)
+
+
+def _exon_frame(obs: SvObservation, sv_type: str, p1: int, p2: int) -> str:
+    """Frame of an event with both ends in one coding exon, from its length.
+
+    ``in_frame`` for an inversion or a length that is a multiple of three, ``frameshift``
+    for another length, ``unknown`` when the length cannot be computed (no orientation, an
+    imprecise breakend, another event type).
+    """
+    if sv_type in _INVERSION:
+        return "in_frame"
+    if any(ci is not None and ci[0] != ci[1] for ci in (obs.cipos1, obs.cipos2)):
+        return "unknown"
+    lo, hi = min(p1, p2), max(p1, p2)
+    sides = (obs.orient1, obs.orient2) if p1 <= p2 else (obs.orient2, obs.orient1)
+    if sv_type in _DELETION and sides == ("+", "-"):
+        length = hi - lo - 1
+    elif sv_type in _DUPLICATION and sides == ("-", "+"):
+        length = hi - lo + 1
+    else:
+        return "unknown"
+    return "in_frame" if length % 3 == 0 else "frameshift"
 
 
 def _either(u: str, v: str) -> str:

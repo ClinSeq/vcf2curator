@@ -78,6 +78,15 @@ The readings in `CURATE` are:
 
 For example: `GENEC::GENEA fusion [in_frame; verified],GENEB activation`.
 
+The frame is `in_frame`, `internal_start` (translation starts inside the gene
+that carries the start), `five_prime_untranslated` (the other gene is joined
+before its own coding start, so no reading frame crosses the junction),
+`not_required` or `unknown`.
+
+A duplication reads as an inactivation only when both breakends lie in the gene.
+An event inside one coding exon does so only when its length shifts the reading
+frame or is not known.
+
 Germline events never read as a fusion. Interval matches whose placement is
 ambiguous are left out.
 

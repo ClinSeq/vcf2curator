@@ -1,6 +1,6 @@
 """Match copy-number segments to Dictionary items.
 
-A port of the Dictionary client's segment matching (client 0.6.5): copy-number items of
+A port of the Dictionary client's segment matching (client 0.9.1): copy-number items of
 genes whose exons the segment overlaps; loss-of-function items when a loss reaches exons
 of the item's transcript; intragenic-deletion items when a loss covers the named exons and
 neither neighbouring exon; region items by overlap, except arm rows (they match an

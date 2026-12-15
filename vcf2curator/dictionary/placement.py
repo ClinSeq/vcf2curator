@@ -208,8 +208,26 @@ def declared_exons(release: Release, build: Build) -> pd.DataFrame:
     return exons[exons["transcript_role"] == _DECLARED_ROLE[build]]
 
 
+def _with_upstream(loci: pd.DataFrame) -> pd.DataFrame:
+    """Loci extended by the stretch 5' of them, where the table states one.
+
+    A locus is one transcript's exon span; the upstream exons and introns of longer
+    isoforms lie outside it. A table without the upstream columns is returned as it is.
+    """
+    if not {"upstream_start", "upstream_end"} <= set(loci.columns):
+        return loci
+    starts, ends = [], []
+    for rec in loci.to_dict("records"):
+        bounds = [_int(rec[c]) for c in ("start", "end", "upstream_start", "upstream_end")]
+        known = [b for b in bounds if b is not None]
+        whole = len(known) == len(bounds)
+        starts.append(str(min(known[0], known[2])) if whole else str(rec["start"]))
+        ends.append(str(max(known[1], known[3])) if whole else str(rec["end"]))
+    return loci.assign(start=starts, end=ends)
+
+
 def _release_tables(release: Release, build: Build) -> PlacementTables:
-    loci = release.table(f"gene_loci_{build}")
+    loci = _with_upstream(release.table(f"gene_loci_{build}"))
     exons = declared_exons(release, build)
     introns = release.table(f"introns_{build}")
     introns = introns[introns["transcript_role"] == _DECLARED_ROLE[build]]
@@ -315,7 +333,7 @@ def _partner_tables(
 
 
 def place_on(tables: PlacementTables, chrom: str, pos: int, placed_by: str) -> list[Placement]:
-    """Every gene of ``tables`` whose locus holds the position, in table order."""
+    """Every gene of ``tables`` whose locus, or the stretch 5' of it, holds the position."""
     loci = tables.loci.holding(chrom, pos)
     if not loci:
         return []

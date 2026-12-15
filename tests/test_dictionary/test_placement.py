@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import MADE_UP_RELEASE, write_release
 from vcf2curator.dictionary import Build, Placer, read_partner_models, read_release
 
 
@@ -73,3 +74,16 @@ def test_release_gene_without_coordinates_is_placed_on_the_partner_tables(
         read_partner_models(made_up_partners),
     )
     assert _labels(p, "2", 11000) == [("GENEC int1", "2", "partner_model")]
+
+
+def test_stretch_upstream_of_a_locus(tmp_path: Path) -> None:
+    loci = (
+        "symbol\thgnc_id\tchr\tstart\tend\tstrand\tupstream_start\tupstream_end\n"
+        "GENEA\tHGNC:1\t1\t1000\t5000\t+\t800\t999\n"
+        "GENEB\tHGNC:2\t1\t4500\t6000\t-\t\t\n"
+    )
+    tables = {**MADE_UP_RELEASE, "dictionary_gene_loci_hg19.tsv": loci}
+    placer = Placer(read_release(write_release(tmp_path / "r", tables)), Build.HG19)
+    assert _labels(placer, "1", 900) == [("GENEA", "", "release")]
+    assert _labels(placer, "1", 799) == []
+    assert _labels(placer, "1", 6001) == []

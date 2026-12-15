@@ -6,13 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from vcf2curator.dictionary import Build, read_release
+from conftest import write_release
+from small_release import MADE_UP_SMALL_RELEASE
+from vcf2curator.dictionary import Build, Release, read_release
 from vcf2curator.dictionary.small_match import (
     SmallObservation,
     SmallVariantMatcher,
     SymbolNormaliser,
     codon_range_clause,
     hgvsp_short,
+    indel_change,
     strip_version,
     vep_consequence,
 )
@@ -249,3 +252,97 @@ def test_reader_helpers() -> None:
     assert vep_consequence("splice_donor_variant&intron_variant") == "splice_canonical"
     assert vep_consequence("coding_sequence_variant") == "coding_sequence_variant"
     assert strip_version("ENST00000288602.6") == "ENST00000288602"
+
+
+_PROTEIN_ALLELES = (
+    "build\titem_id\tsymbol\tchr\tpos\tref\talt\n"
+    "hg19\tGENEA.001\tGENEA\t1\t1060\tT\tA\n"
+    "hg19\tGENEA.002\tGENEA\t1\t1030\tGG\tAC\n"
+)
+
+
+@pytest.fixture
+def current(tmp_path: Path) -> Release:
+    """The made-up release with genomic alleles, a start-codon item and all splice consequences."""
+    small = MADE_UP_SMALL_RELEASE["dictionary_small_variants.tsv"]
+    lof = MADE_UP_SMALL_RELEASE["dictionary_lof_items.tsv"]
+    tables = {
+        **MADE_UP_SMALL_RELEASE,
+        "dictionary_small_variants.tsv": small
+        + "GENEA.013\tGENEA\tNM_A.2\tresidue\tM1\t*\t\tstart codon\n",
+        "dictionary_lof_items.tsv": lof.replace(
+            "splice_canonical", "splice_canonical;splice_extended;splice_region_deletion"
+        ),
+        "dictionary_protein_change_alleles_hg19.tsv": _PROTEIN_ALLELES,
+    }
+    return read_release(write_release(tmp_path / "current", tables))
+
+
+@pytest.mark.parametrize(
+    ("ref", "alt", "changed"),
+    [
+        ("ACG", "A", (101, 102)),  # a deletion of two bases
+        ("A", "ATT", (101, 100)),  # an insertion between 100 and 101
+        ("ACGT", "AT", (101, 102)),  # shared bases at both ends
+        ("ACG", "TT", (100, 102)),  # nothing shared
+    ],
+)
+def test_bases_an_indel_changes(ref: str, alt: str, changed: tuple[int, int]) -> None:
+    assert indel_change(100, ref, alt) == changed
+
+
+@pytest.mark.parametrize(
+    ("pos", "ref", "alt", "hit"),
+    [
+        (2101, "GT", "G", True),  # deletes the second canonical base
+        (2099, "AGGT", "A", True),  # a deletion across the exon boundary
+        (2101, "G", "GA", True),  # inserts between the two canonical bases
+        (2102, "T", "TA", False),  # inserts beside them
+        (2105, "GA", "G", False),  # further into the intron
+        (2107, "T", "TT", False),
+    ],
+)
+def test_loss_of_function_indel_must_change_a_canonical_splice_base(
+    current: Release, pos: int, ref: str, alt: str, hit: bool
+) -> None:
+    matcher = SmallVariantMatcher(current, Build.HG19)
+    got = items(matcher, obs(pos=pos, ref=ref, alt=alt, consequence="intronic"))
+    clause = "2e indel changing a canonical splice position (donor)"
+    assert got == ({("GENEA.lof.001", clause)} if hit else set())
+
+
+def test_extended_splice_position_is_named_and_not_prefilled(current: Release) -> None:
+    matcher, reader = SmallVariantMatcher(current, Build.HG19), SmallReader(current)
+    extended = reader.read(matcher.match([obs(pos=2105, consequence="splice_region")]))
+    assert (extended.hotspot, extended.assessment) == ("", "")
+    assert extended.curate == "GENEA loss of function [extended splice position]"
+    canonical = reader.read(matcher.match([obs(pos=2101, consequence="intronic")]))
+    assert (canonical.assessment, canonical.curate) == ("HIGH", "GENEA loss of function")
+    # ClinVar-pathogenic at the same position is a stronger match of the same item.
+    both = reader.read(matcher.match([obs(pos=2105, pathogenic=True)]))
+    assert (both.assessment, both.curate) == ("HIGH", "GENEA loss of function")
+
+
+def test_protein_change_by_its_genomic_allele(current: Release) -> None:
+    matcher, reader = SmallVariantMatcher(current, Build.HG19), SmallReader(current)
+    by_allele = "2i genomic allele of the protein change"
+    # Without a protein change, and on another transcript whatever its numbering says.
+    assert items(matcher, obs(pos=1060, ref="T", alt="A")) == {("GENEA.001", by_allele)}
+    elsewhere = obs(pos=1060, ref="T", alt="A", hgvs_p="V559E", transcript="ENSTX.1")
+    (m,) = matcher.match([elsewhere])
+    assert (m.clause, m.transcript_status) == (by_allele, "differs")
+    assert reader.read([m]).hotspot == "Hotspot"
+    # The same string at another position on another transcript is another variant.
+    assert matcher.match([obs(pos=1070, hgvs_p="V600E", transcript="ENSTX.1")]) == []
+    # On the declared transcript the protein change decides, once.
+    assert items(matcher, obs(pos=1060, ref="T", alt="A", hgvs_p="V600E")) == {
+        ("GENEA.001", "2a protein change on the declared transcript")
+    }
+    residue = matcher.match([obs(pos=1030, ref="GG", alt="AC")])
+    assert reader.read(residue).hotspot == "Warmspot"
+
+
+def test_start_codon_change_matches_an_any_change_rule_on_residue_1(current: Release) -> None:
+    matcher = SmallVariantMatcher(current, Build.HG19)
+    assert items(matcher, obs(hgvs_p="M1?")) == {("GENEA.013", "2b residue rule")}
+    assert hgvsp_short("ENSP1.6:p.Met1?") == "M1?"
