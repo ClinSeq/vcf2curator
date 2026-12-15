@@ -65,7 +65,7 @@ Written by [`svs`](../commands/svs.md).
 | 8 | `SVTYPE` | `DEL`, `DUP`, `INS`, `INV` or `TRA`. |
 | 9 | `SV_LENGTH` | Event length. |
 | 10 | `SUPPORT_READS` | Supporting reads. |
-| 11 | `VAF` | Variant allele fraction. |
+| 11 | `VAF` | Variant allele fraction: INFO/TAF of a somatic call set, else FORMAT/AF of its one sample (germline or tumour-only). |
 | 12 | `TOOL` | Always `gridss`. |
 | 13 | `SAMPLE` | `somatic` or `germline`. |
 | 14–15 | `GENE_A`, `GENE_B` | Gene at each breakend. |

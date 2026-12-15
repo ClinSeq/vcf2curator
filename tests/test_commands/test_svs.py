@@ -212,3 +212,48 @@ def test_read_events_takes_cipos_of_both_breakends(tmp_path: Path) -> None:
     )
     (event,) = read_events(vcf, VcfType.SOMATIC, need_read_names=False)
     assert (event.cipos, event.partner_cipos) == ((-3, 5), (-8, 0))
+
+
+_NO_TAF_HEADER = (
+    "##fileformat=VCFv4.2\n"
+    '##INFO=<ID=EVENT,Number=1,Type=String,Description="Event ID">\n'
+    '##INFO=<ID=MATEID,Number=.,Type=String,Description="Mate breakend ID">\n'
+    '##INFO=<ID=VF,Number=1,Type=Integer,Description="Supporting fragments">\n'
+    '##INFO=<ID=BPNAMES,Number=.,Type=String,Description="Supporting read names">\n'
+    '##FORMAT=<ID=AF,Number=1,Type=Float,Description="Allele fraction">\n'
+    "##contig=<ID=1,length=20000>\n"
+)
+
+
+def _no_taf_vcf(tmp_path: Path, samples: list[str]) -> Path:
+    vcf = tmp_path / "tumour_only.vcf"
+    cols = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(samples)
+    afs = "\t".join("0.25" for _ in samples)
+    vcf.write_text(
+        _NO_TAF_HEADER + cols + "\n"
+        f"1\t1000\tdel_o\tA\tA[1:2000[\t500\tPASS\tEVENT=del;MATEID=del_h;VF=30\tAF\t{afs}\n"
+        f"1\t2000\tdel_h\tC\t]1:1000]C\t500\tPASS\tEVENT=del;MATEID=del_o;VF=30\tAF\t{afs}\n"
+    )
+    return vcf
+
+
+def test_somatic_without_taf_reads_the_tumour_af(tmp_path: Path) -> None:
+    (event,) = read_events(_no_taf_vcf(tmp_path, ["T"]), VcfType.SOMATIC, need_read_names=False)
+    assert event.vaf == "0.25"
+
+
+def test_somatic_without_taf_needs_one_sample(tmp_path: Path) -> None:
+    vcf = _no_taf_vcf(tmp_path, ["N", "T"])
+    with pytest.raises(InputValidationError, match="one sample"):
+        read_events(vcf, VcfType.SOMATIC, need_read_names=False)
+
+
+def test_somatic_without_taf_or_af(tmp_path: Path) -> None:
+    vcf = tmp_path / "no_af.vcf"
+    vcf.write_text(
+        _NO_TAF_HEADER.replace("##FORMAT=<ID=AF", "##FORMAT=<ID=XX")
+        + "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "1\t1000\tdel_o\tA\tA[1:2000[\t500\tPASS\tEVENT=del;MATEID=del_h;VF=30\n"
+    )
+    with pytest.raises(InputValidationError, match="neither INFO/TAF nor FORMAT/AF"):
+        read_events(vcf, VcfType.SOMATIC, need_read_names=False)

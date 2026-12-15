@@ -168,10 +168,13 @@ def _format_vaf(value: Any) -> str:
     return ",".join(str(round(v, 4)) if isinstance(v, float) else str(v) for v in values)
 
 
-def _check_header(vcf: pysam.VariantFile, vcftype: VcfType, need_read_names: bool) -> None:
+def _check_header(vcf: pysam.VariantFile, vcftype: VcfType, need_read_names: bool) -> str:
+    """Check the GRIDSS fields and return where the VAF is read: ``TAF`` or ``AF``.
+
+    A somatic call set reads INFO/TAF. Without it, as in a tumour-only call set, it
+    reads FORMAT/AF of its single sample, as a germline call set does.
+    """
     required = ["EVENT", "VF"]
-    if vcftype is VcfType.SOMATIC:
-        required.append("TAF")
     if need_read_names:
         required.append("BPNAMES")
     missing = [key for key in required if key not in vcf.header.info]
@@ -179,12 +182,25 @@ def _check_header(vcf: pysam.VariantFile, vcftype: VcfType, need_read_names: boo
         raise InputValidationError(
             f"GRIDSS VCF header is missing INFO fields {missing}; is this a GRIDSS VCF?"
         )
-    if vcftype is VcfType.GERMLINE and "AF" not in vcf.header.formats:
+    if vcftype is VcfType.SOMATIC and "TAF" in vcf.header.info:
+        return "TAF"
+    if "AF" not in vcf.header.formats:
+        if vcftype is VcfType.SOMATIC:
+            raise InputValidationError(
+                "Somatic GRIDSS VCF header has neither INFO/TAF nor FORMAT/AF."
+            )
         raise InputValidationError("Germline GRIDSS VCF header is missing FORMAT/AF.")
+    n_samples = len(vcf.header.samples)
+    if vcftype is VcfType.SOMATIC and n_samples != 1:
+        raise InputValidationError(
+            "Somatic GRIDSS VCF without INFO/TAF must have one sample, whose FORMAT/AF "
+            f"is read; it has {n_samples}."
+        )
+    return "AF"
 
 
-def _vaf(record: pysam.VariantRecord, vcftype: VcfType) -> str:
-    if vcftype is VcfType.SOMATIC:
+def _vaf(record: pysam.VariantRecord, source: str) -> str:
+    if source == "TAF":
         return _format_vaf(record.info["TAF"])
     return _format_vaf(record.samples[0]["AF"])
 
@@ -214,7 +230,7 @@ def read_events(vcf_path: str | Path, vcftype: VcfType, need_read_names: bool) -
     cipos_by_id: dict[str, tuple[int, int]] = {}
     seen_events: set[str] = set()
     with vcf:
-        _check_header(vcf, vcftype, need_read_names)
+        vaf_source = _check_header(vcf, vcftype, need_read_names)
         has_cipos = "CIPOS" in vcf.header.info
         for record in vcf:
             cipos = _cipos(record) if has_cipos else None
@@ -247,7 +263,7 @@ def read_events(vcf_path: str | Path, vcftype: VcfType, need_read_names: bool) -
                     bnd=bnd,
                     svtype=svtype,
                     support=int(record.info["VF"]),
-                    vaf=_vaf(record, vcftype),
+                    vaf=_vaf(record, vaf_source),
                     read_names=tuple(read_names),
                     cipos=cipos,
                 )
